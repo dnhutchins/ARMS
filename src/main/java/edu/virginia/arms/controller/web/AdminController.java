@@ -16,6 +16,7 @@ import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 
@@ -111,13 +112,13 @@ public class AdminController {
             Model model) {
 
         model.addAttribute("auditLog", auditService.search(entityType, action, actorId, from, to, pageable));
-        model.addAttribute("filters", Map.of(
-                "entityType", entityType,
-                "action", action,
-                "actorId", actorId,
-                "from", from,
-                "to", to
-        ));
+        Map<String, Object> filters = new HashMap<>();
+        filters.put("entityType", entityType);
+        filters.put("action", action);
+        filters.put("actorId", actorId);
+        filters.put("from", from);
+        filters.put("to", to);
+        model.addAttribute("filters", filters);
         model.addAttribute("pageTitle", "Audit Log");
         return "admin/audit";
     }

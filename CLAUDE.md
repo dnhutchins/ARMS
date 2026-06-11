@@ -134,6 +134,12 @@ Implement via Spring Security `@PreAuthorize` annotations and role mapping from 
 - `/admin/campaigns/{id}/runs` — run history, status
 - `/admin/runs/{id}/report` — single-pane-of-glass view: all items, decisions, communications, remediations for this run
 - `/admin/audit` — searchable evidence log across all campaigns
+- `/admin/users` — user list with search/pagination
+- `/admin/users/new` — create user form
+- `/admin/users/{id}/edit` — edit user form (username read-only, role checkboxes, enabled toggle)
+- `/admin/users/{id}/password` — password reset (POST with confirm field)
+- `/admin/users/{id}/toggle` — enable/disable (POST)
+- `DELETE /admin/users/{id}` — soft delete (AJAX, returns 204)
 
 ### UX guidance
 
@@ -224,8 +230,8 @@ docker-compose up -d
 
 | Area | Status | Details |
 |------|--------|---------|
-| **Java sources** | 66 files, compiles clean | All 7 entities, 8 repos, 7 services, 9 controllers |
-| **Thymeleaf templates** | 23 templates | All documented UI routes covered |
+| **Java sources** | 67 files, compiles clean | All 8 entities, 9 repos, 8 services, 9 controllers |
+| **Thymeleaf templates** | 24 templates | All documented UI routes covered |
 | **Dockerfile** | Production-ready | Multi-stage build, JRE runtime, non-root user, HEALTHCHECK, `*.jar` glob |
 | **docker-compose.yml** | Local dev ready | PostgreSQL + app, healthcheck, depends_on |
 | **docker-compose-swarm.yml** | Ready | Secrets, configs, rolling updates, 3 replicas, overlay network, DB_PORT/DB_NAME |
@@ -244,6 +250,11 @@ docker-compose up -d
 4. ~~**Hardcoded JAR version in Dockerfile**~~ — Changed to `COPY --from=build /app/target/*.jar app.jar`.
 5. ~~**No `DB_PORT` in swarm compose**~~ — Added `DB_PORT=5432` and `DB_NAME=arms` to ARMS service env vars.
 6. ~~**Web controllers use `ArmAuthenticationToken` — causes 500 on form-login pages**~~ — All web controllers (`BulkAttestController`, `CertifierController`, `InterceptController`) declared `ArmAuthenticationToken principal` as a method parameter, but the web UI uses form login which produces `UsernamePasswordAuthenticationToken` with a `UserDetails` principal. Fixed by changing all three controllers to use `Authentication principal` and `principal.getName()` instead of `principal.getEppn()`. See **Auth Principal Pattern** below.
+7. ~~**UserService circular dependency**~~ — `UserService` is a `@Configuration` class that defines `PasswordEncoder` as a `@Bean`, but `@RequiredArgsConstructor` created a constructor that injected `PasswordEncoder`, forming a cycle: `UserService → PasswordEncoder → UserService`. Fixed by removing `@RequiredArgsConstructor`, adding `ApplicationContext` as constructor-injected field, and changing `passwordEncoder` to a lazy method (`getPasswordEncoder()`) that calls `applicationContext.getBean(PasswordEncoder.class)`. **Pattern: Any `@Configuration` class that defines `@Bean` methods must never constructor-inject those beans — use lazy resolution via `ApplicationContext.getBean()` or a separate non-`@Configuration` service.**
+
+### Completed Features
+
+- **User Management** — Full CRUD at `/admin/users`: list with search/pagination, create/edit/delete forms, toggle enable/disable, password reset. Controller: `UserController.java`. Service: CRUD methods in `UserService.java`. Templates: `admin/users.html`, `admin/user-form.html`. Security: `/admin/users/**` requires ADMIN role (SecurityConfig). Sidebar nav link added. User entity extends BaseEntity with soft-delete. Roles stored as JSONB `List<UserRole>`. BCrypt password hashing in prod, NoOp in dev.
 
 ### Known Stubs / Incomplete Logic
 

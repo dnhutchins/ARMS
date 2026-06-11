@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="en"
+      th:replace="~{layout :: layout(~{::title}, ~{::main})}">
+<head>
+    <title>User Management — ARMS</title>
+</head>
+<body>
+<main th:with="currentPage='admin-users'">
+    <div class="page-header">
+        <div class="d-flex justify-content-between align-items-start">
+            <div>
+                <h1>User Management</h1>
+                <p class="page-header-text">Manage application users, roles, and access</p>
+            </div>
+            <a class="btn-arms btn-arms-orange" th:href="@{/admin/users/new}">
+                <i class="bi bi-plus-lg"></i> Create User
+            </a>
+        </div>
+    </div>
+
+    <!-- Search -->
+    <div class="arms-card mb-3">
+        <div class="arms-card-body">
+            <form method="get" class="row g-2 align-items-end">
+                <div class="col-auto">
+                    <label for="search" class="form-label">Search</label>
+                    <input type="text" class="form-control" id="search" name="search"
+                           th:value="${search}" style="width:300px;"
+                           placeholder="Username, name, or email">
+                </div>
+                <div class="col-auto">
+                    <button type="submit" class="btn-arms btn-arms-primary">
+                        <i class="bi bi-search"></i> Search
+                    </button>
+                    <a th:href="@{/admin/users}" class="btn-arms btn-arms-outline">Clear</a>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Users table -->
+    <div class="arms-card">
+        <div class="table-responsive" th:if="${users != null and !users.getContent().isEmpty()}">
+            <table class="arms-table">
+                <thead>
+                    <tr>
+                        <th>Username</th>
+                        <th>Name</th>
+                        <th>Email</th>
+                        <th>Roles</th>
+                        <th>Status</th>
+                        <th>Last Login</th>
+                        <th style="width:180px;">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr th:each="user : ${users.getContent()}">
+                        <td>
+                            <a th:href="@{/admin/users/{id}/edit(id=${user.id})}"
+                               style="color:var(--uva-blue);text-decoration:none;font-weight:600;"
+                               th:text="${user.username}">username</a>
+                        </td>
+                        <td th:text="${user.displayName ?: '—'}">Display Name</td>
+                        <td th:text="${user.email ?: '—'}">email@example.com</td>
+                        <td>
+                            <span class="badge-arms badge-arms-info"
+                                  th:each="role : ${user.roles}"
+                                  th:text="${role}"
+                                  style="margin-right:0.25rem;">ROLE</span>
+                        </td>
+                        <td>
+                            <span class="badge-arms"
+                                  th:classappend="${user.enabled} ? 'badge-arms-active' : 'badge-arms-inactive'"
+                                  th:text="${user.enabled ? 'Active' : 'Disabled'}">Active</span>
+                        </td>
+                        <td style="white-space:nowrap;"
+                            th:text="${user.lastLoginAt != null ? #temporals.format(user.lastLoginAt, 'MMM dd, yyyy HH:mm') : 'Never'}">—</td>
+                        <td>
+                            <div class="d-flex gap-2">
+                                <a class="btn-arms btn-arms-outline btn-sm"
+                                   th:href="@{/admin/users/{id}/edit(id=${user.id})}">
+                                    <i class="bi bi-pencil"></i> Edit
+                                </a>
+                                <form th:action="@{/admin/users/{id}/toggle(id=${user.id})}" method="post" class="d-inline"
+                                      th:onsubmit="'return confirm(\'' + (${user.enabled} ? 'Disable this user?' : 'Enable this user?')) + '\'')">
+                                    <input type="hidden" name="enabled" th:value="${!user.enabled}"/>
+                                    <button class="btn-arms btn-arms-outline btn-sm" type="submit"
+                                            th:title="${user.enabled} ? 'Disable user' : 'Enable user'">
+                                        <i class="bi" th:classappend="${user.enabled} ? 'bi-pause-circle' : 'bi-play-circle'"></i>
+                                    </button>
+                                </form>
+                                <form th:action="@{/admin/users/{id}(id=${user.id})}" method="post" class="d-inline"
+                                      th:onsubmit="'return confirm(\'Delete this user? They will no longer be able to log in.\')'">
+                                    <input type="hidden" name="_method" value="delete"/>
+                                    <button class="btn-arms btn-arms-danger btn-sm" type="submit" title="Delete user">
+                                        <i class="bi bi-trash"></i>
+                                    </button>
+                                </form>
+                            </div>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+        <div th:if="${users == null or users.isEmpty()}" class="empty-state">
+            <i class="bi bi-people"></i>
+            <p th:text="${search != null and !search.isEmpty()} ? 'No users match your search.' : 'No users found. Create your first user to get started.'">No users found.</p>
+        </div>
+
+        <!-- Pagination -->
+        <nav th:if="${users != null and users.totalPages > 1}">
+            <ul class="arms-pagination">
+                <li th:each="i : ${#numbers.sequence(0, users.totalPages - 1)}">
+                    <span th:if="${i == users.number}" th:text="${i + 1}">1</span>
+                    <a th:if="${i != users.number}"
+                       th:href="@{/admin/users(page=${i}, size=${users.size}, search=${search})}"
+                       th:text="${i + 1}">1</a>
+                </li>
+            </ul>
+            <p class="text-muted text-center" style="font-size:0.8125rem;">
+                Page <span th:text="${users.number + 1}">1</span> of <span th:text="${users.totalPages}">1</span>
+            </p>
+        </nav>
+    </div>
+</main>
+</body>
+</html>

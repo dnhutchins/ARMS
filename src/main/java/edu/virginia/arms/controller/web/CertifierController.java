@@ -56,7 +56,7 @@ public class CertifierController {
      * Single-item detail + decision form.
      * GET /attest/{scopeItemId}
      */
-    @GetMapping("/{scopeItemId}")
+    @GetMapping("/{scopeItemId:[0-9a-fA-F-]+}")
     public String viewScopeItem(
             @PathVariable UUID scopeItemId,
             Model model,

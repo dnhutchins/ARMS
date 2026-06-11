@@ -2,6 +2,7 @@ package edu.virginia.arms.entity;
 
 import edu.virginia.arms.entity.enums.UserRole;
 import jakarta.persistence.*;
+import jakarta.validation.constraints.NotBlank;
 import lombok.*;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.JdbcTypeCode;
@@ -28,15 +29,25 @@ import java.util.*;
 public class User extends BaseEntity {
 
     @Column(name = "username", nullable = false, length = 100, unique = true)
+    @NotBlank(message = "Username is required")
     private String username;
 
     @Column(name = "encoded_password", nullable = false, length = 60)
     private String encodedPassword;
 
+    /**
+     * Transient password field — used for form binding during user creation.
+     * Not persisted to the database (encodedPassword is set by the service layer).
+     * Validation is done manually in the controller to avoid interfering with JPA persist.
+     */
+    @Transient
+    private String password;
+
     @Column(name = "email", length = 255)
     private String email;
 
     @Column(name = "display_name", length = 255)
+    @NotBlank(message = "Display name is required")
     private String displayName;
 
     @Column(name = "enabled", nullable = false)

@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf" lang="en"
+      th:replace="~{layout :: layout(~{::title}, ~{::main})}">
+<head>
+    <title>Pending Attestations — ARMS</title>
+</head>
+<body>
+<main th:with="currentPage='intercept'">
+    <div class="page-header">
+        <h1>Pending Attestations</h1>
+        <p class="page-header-text">Items requiring your review across active campaigns</p>
+    </div>
+
+    <div th:if="${allPendingItems != null and !allPendingItems.empty}" class="arms-card mb-3">
+        <div class="arms-card-body" style="padding-bottom:0;">
+            <p class="card-text text-muted mb-0" style="font-size:0.9375rem;">
+                <i class="bi bi-person"></i> User: <strong th:text="${eppn}">—</strong>
+                &nbsp;&nbsp;|&nbsp;&nbsp;
+                <i class="bi bi-clipboard-check"></i> Total: <strong th:text="${allPendingItems.size()}">0</strong> items
+                <span th:if="${statusFilter != null and !statusFilter.isEmpty()}">
+                    &nbsp;&nbsp;|&nbsp;&nbsp; Filtered by: <strong th:text="${statusFilter}">—</strong>
+                </span>
+            </p>
+        </div>
+    </div>
+
+    <!-- Items grouped by campaign -->
+    <div th:each="entry : ${groupedByCampaign}" class="mb-4">
+        <div class="arms-card">
+            <div class="arms-card-header d-flex justify-content-between align-items-center">
+                <h5 class="mb-0" th:text="${entry.value[0].campaignRun.campaign.name}">Campaign Name</h5>
+                <span class="badge-arms badge-arms-pending" th:text="${entry.value.size()} + ' items'">0 items</span>
+            </div>
+            <div class="table-responsive">
+                <table class="arms-table mb-0">
+                    <thead>
+                        <tr>
+                            <th>Subject</th>
+                            <th>Resource</th>
+                            <th>Status</th>
+                            <th>Due Date</th>
+                            <th style="width:120px;">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr th:each="item : ${entry.value}">
+                            <td th:text="${item.subjectLabel}">Subject</td>
+                            <td th:text="${item.resourceLabel ?: '—'}">Resource</td>
+                            <td>
+                                <span class="badge-arms"
+                                      th:classappend="${item.isDecided()} ? 'badge-arms-decided' : 'badge-arms-pending'"
+                                      th:text="${item.isDecided()} ? 'Decided' : 'Pending'">STATUS</span>
+                            </td>
+                            <td>
+                                <span th:if="${item.dueDate != null}"
+                                      th:text="${#temporals.format(item.dueDate, 'yyyy-MM-dd HH:mm')}">Due</span>
+                                <span th:unless="${item.dueDate != null}">—</span>
+                            </td>
+                            <td>
+                                <a th:href="@{/attest/{id}(id=${item.id})}"
+                                   class="btn-arms btn-arms-outline btn-sm">
+                                    <i class="bi bi-eye"></i> Review
+                                </a>
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- Empty state -->
+    <div th:if="${allPendingItems == null or allPendingItems.empty}" class="arms-card">
+        <div class="arms-card-body text-center py-5">
+            <i class="bi bi-check-circle" style="font-size:3rem; color:var(--arms-success);"></i>
+            <p class="mt-3 mb-0 text-muted">No pending attestations.</p>
+        </div>
+    </div>
+</main>
+</body>
+</html>

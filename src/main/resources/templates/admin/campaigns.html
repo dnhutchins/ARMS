@@ -5,51 +5,58 @@
     <title>Campaign Management — ARMS</title>
 </head>
 <body>
-<main>
-    <div class="d-flex justify-content-between align-items-center mb-3">
-        <h1>Campaign Management</h1>
-        <a th:href="@{/campaigns/new}" class="btn btn-primary">
-            <i class="bi bi-plus"></i> New Campaign
-        </a>
+<main th:with="currentPage='admin-campaigns'">
+    <div class="page-header">
+        <div class="d-flex justify-content-between align-items-start">
+            <div>
+                <h1>Campaign Management</h1>
+                <p class="page-header-text">Administrative oversight of all attestation campaigns</p>
+            </div>
+            <a class="btn-arms btn-arms-orange" th:href="@{/campaigns/new}">
+                <i class="bi bi-plus-lg"></i> New Campaign
+            </a>
+        </div>
     </div>
 
-    <div class="card">
-        <div class="card-body">
-            <div class="table-responsive" th:if="${campaigns != null and !campaigns.isEmpty()}">
-                <table class="table table-hover">
-                    <thead>
-                        <tr>
-                            <th>Name</th>
-                            <th>Type</th>
-                            <th>Status</th>
-                            <th>Strategy</th>
-                            <th>Actions</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        <tr th:each="campaign : ${campaigns}">
-                            <td th:text="${campaign.name}">Campaign Name</td>
-                            <td>
-                                <span class="badge bg-secondary" th:text="${campaign.campaignType}">TYPE</span>
-                            </td>
-                            <td>
-                                <span class="badge"
-                                      th:classappend="${campaign.active} ? 'bg-success' : 'bg-danger'"
-                                      th:text="${campaign.active} ? 'Active' : 'Inactive'">Active</span>
-                            </td>
-                            <td>
-                                <span class="badge bg-info" th:text="${campaign.certifierStrategy}">OWNER</span>
-                            </td>
-                            <td>
-                                <a th:href="@{/admin/campaigns/{id}/runs(id=${campaign.id})}" class="btn btn-sm btn-outline-primary">Run History</a>
-                            </td>
-                        </tr>
-                    </tbody>
-                </table>
-            </div>
-            <p th:if="${campaigns == null or campaigns.isEmpty()}" class="text-muted text-center py-3">
-                No campaigns found. Create one to get started.
-            </p>
+    <div class="arms-card">
+        <div class="table-responsive" th:if="${campaigns != null and !campaigns.isEmpty()}">
+            <table class="arms-table">
+                <thead>
+                    <tr>
+                        <th>Campaign</th>
+                        <th>Type</th>
+                        <th>Status</th>
+                        <th>Strategy</th>
+                        <th style="width:140px;">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr th:each="campaign : ${campaigns}">
+                        <td>
+                            <a th:href="@{/admin/campaigns/{id}/runs(id=${campaign.id})}"
+                               style="color:var(--uva-blue);text-decoration:none;font-weight:600;"
+                               th:text="${campaign.name}">Campaign Name</a>
+                        </td>
+                        <td><span class="badge-arms badge-arms-info" th:text="${campaign.campaignType}">TYPE</span></td>
+                        <td>
+                            <span class="badge-arms"
+                                  th:classappend="${campaign.active} ? 'badge-arms-active' : 'badge-arms-inactive'"
+                                  th:text="${campaign.active} ? 'Active' : 'Inactive'">Active</span>
+                        </td>
+                        <td th:text="${campaign.certifierStrategy}">OWNER</td>
+                        <td>
+                            <a th:href="@{/admin/campaigns/{id}/runs(id=${campaign.id})}"
+                               class="btn-arms btn-arms-outline btn-sm">
+                                <i class="bi bi-kanban"></i> Run History
+                            </a>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+        <div th:if="${campaigns == null or campaigns.isEmpty()}" class="empty-state">
+            <i class="bi bi-folder2-open"></i>
+            <p>No campaigns found. Create one to get started.</p>
         </div>
     </div>
 </main>

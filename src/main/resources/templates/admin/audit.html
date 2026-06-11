@@ -5,79 +5,87 @@
     <title>Audit Log — ARMS</title>
 </head>
 <body>
-<main>
-    <h1 class="mb-3">Audit Log</h1>
+<main th:with="currentPage='audit'">
+    <div class="page-header">
+        <h1>Audit Log</h1>
+        <p class="page-header-text">Searchable evidence log across all campaigns</p>
+    </div>
 
     <!-- Filters -->
-    <div class="card mb-3">
-        <div class="card-body">
+    <div class="arms-card mb-3">
+        <div class="arms-card-header">
+            <h3 class="arms-card-title"><i class="bi bi-funnel"></i> Filters</h3>
+        </div>
+        <div class="arms-card-body">
             <form method="get" class="row g-2 align-items-end">
                 <div class="col-auto">
                     <label for="entityType" class="form-label">Entity Type</label>
-                    <input type="text" class="form-control form-control-sm" id="entityType" name="entityType"
-                           th:value="${filters.entityType}" style="width: 150px;"/>
+                    <input type="text" class="form-control" id="entityType" name="entityType"
+                           th:value="${filters.entityType}" style="width:180px;" placeholder="e.g. ScopeItem"/>
                 </div>
                 <div class="col-auto">
                     <label for="action" class="form-label">Action</label>
-                    <input type="text" class="form-control form-control-sm" id="action" name="action"
-                           th:value="${filters.action}" style="width: 150px;"/>
+                    <input type="text" class="form-control" id="action" name="action"
+                           th:value="${filters.action}" style="width:150px;" placeholder="e.g. CREATE"/>
                 </div>
                 <div class="col-auto">
                     <label for="actorId" class="form-label">Actor</label>
-                    <input type="text" class="form-control form-control-sm" id="actorId" name="actorId"
-                           th:value="${filters.actorId}" style="width: 150px;"/>
+                    <input type="text" class="form-control" id="actorId" name="actorId"
+                           th:value="${filters.actorId}" style="width:200px;" placeholder="Actor ID"/>
                 </div>
                 <div class="col-auto">
-                    <button type="submit" class="btn btn-sm btn-primary">Filter</button>
-                    <a th:href="@{/admin/audit}" class="btn btn-sm btn-secondary">Clear</a>
+                    <button type="submit" class="btn-arms btn-arms-primary">
+                        <i class="bi bi-search"></i> Filter
+                    </button>
+                    <a th:href="@{/admin/audit}" class="btn-arms btn-arms-outline">Clear</a>
                 </div>
             </form>
         </div>
     </div>
 
     <!-- Audit entries -->
-    <div class="card">
-        <div class="card-body">
-            <div class="table-responsive" th:if="${auditLog != null and !auditLog.getContent().isEmpty()}">
-                <table class="table table-sm table-hover">
-                    <thead>
-                        <tr>
-                            <th>Timestamp</th>
-                            <th>Actor</th>
-                            <th>Action</th>
-                            <th>Entity</th>
-                            <th>Details</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        <tr th:each="entry : ${auditLog.getContent()}">
-                            <td th:text="${entry.createdAt != null ? #temporals.format(entry.createdAt, 'yyyy-MM-dd HH:mm:ss') : '—'}">—</td>
-                            <td th:text="${entry.actorId}">—</td>
-                            <td>
-                                <span class="badge bg-info" th:text="${entry.action}">ACTION</span>
-                            </td>
-                            <td th:text="${entry.entityType + ':' + entry.entityId}">—</td>
-                            <td th:text="${#strings.abbreviate(entry.reason ?: '', 100)}">—</td>
-                        </tr>
-                    </tbody>
-                </table>
-            </div>
-            <p th:if="${auditLog == null or auditLog.isEmpty()}" class="text-muted text-center py-3">
-                No audit entries found.
-            </p>
-
-            <!-- Pagination -->
-            <nav th:if="${auditLog != null and auditLog.totalPages > 1}" class="mt-3">
-                <ul class="pagination justify-content-center">
-                    <li class="page-item" th:each="i : ${#numbers.sequence(0, auditLog.totalPages - 1)}"
-                        th:classappend="${i == auditLog.number} ? 'active' : ''">
-                        <a class="page-link"
-                           th:href="@{/admin/audit(page=${i}, size=${auditLog.size}, entityType=${filters.entityType}, action=${filters.action}, actorId=${filters.actorId})}"
-                           th:text="${i + 1}">1</a>
-                    </li>
-                </ul>
-            </nav>
+    <div class="arms-card">
+        <div class="table-responsive" th:if="${auditLog != null and !auditLog.getContent().isEmpty()}">
+            <table class="arms-table">
+                <thead>
+                    <tr>
+                        <th>Timestamp</th>
+                        <th>Actor</th>
+                        <th>Action</th>
+                        <th>Entity</th>
+                        <th>Details</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr th:each="entry : ${auditLog.getContent()}">
+                        <td style="white-space:nowrap;" th:text="${entry.createdAt != null ? #temporals.format(entry.createdAt, 'MMM dd, yyyy HH:mm:ss') : '—'}">—</td>
+                        <td th:text="${entry.actorId}">—</td>
+                        <td><span class="badge-arms badge-arms-info" th:text="${entry.action}">ACTION</span></td>
+                        <td><code th:text="${entry.entityType + ':' + entry.entityId}" style="font-size:0.8125rem;">—</code></td>
+                        <td style="max-width:300px;" th:text="${#strings.abbreviate(entry.reason ?: '', 100)}">—</td>
+                    </tr>
+                </tbody>
+            </table>
         </div>
+        <div th:if="${auditLog == null or auditLog.isEmpty()}" class="empty-state">
+            <i class="bi bi-shield-lock"></i>
+            <p>No audit entries found.</p>
+        </div>
+
+        <!-- Pagination -->
+        <nav th:if="${auditLog != null and auditLog.totalPages > 1}">
+            <ul class="arms-pagination">
+                <li th:each="i : ${#numbers.sequence(0, auditLog.totalPages - 1)}">
+                    <span th:if="${i == auditLog.number}" th:text="${i + 1}">1</span>
+                    <a th:if="${i != auditLog.number}"
+                       th:href="@{/admin/audit(page=${i}, size=${auditLog.size}, entityType=${filters.entityType}, action=${filters.action}, actorId=${filters.actorId})}"
+                       th:text="${i + 1}">1</a>
+                </li>
+            </ul>
+            <p class="text-muted text-center" style="font-size:0.8125rem;">
+                Page <span th:text="${auditLog.number + 1}">1</span> of <span th:text="${auditLog.totalPages}">1</span>
+            </p>
+        </nav>
     </div>
 </main>
 </body>

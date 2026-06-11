@@ -5,21 +5,40 @@
     <title>Start Run — ARMS</title>
 </head>
 <body>
-<main>
-    <h1>Start Campaign Run</h1>
-    <p class="text-muted">Starting run for campaign: <strong th:text="${campaign.name}">-</strong></p>
+<main th:with="currentPage='campaign-detail'">
+    <div class="arms-breadcrumb">
+        <a th:href="@{/campaigns}">Campaigns</a>
+        <span class="arms-breadcrumb-sep">/</span>
+        <a th:href="@{/campaigns/{id}(id=${campaign.id})}" th:text="${campaign.name}">Campaign</a>
+        <span class="arms-breadcrumb-sep">/</span>
+        <span class="arms-breadcrumb-current">Start Run</span>
+    </div>
 
-    <form th:action="@{/campaigns/{id}/start-run(id=${campaign.id})}" method="post">
-        <div class="mb-3">
-            <label class="form-label" for="description">Run Description (optional)</label>
-            <textarea class="form-control" id="description" name="description" rows="2"></textarea>
+    <div class="page-header">
+        <h1>Start Campaign Run</h1>
+        <p class="page-header-text">Campaign: <strong th:text="${campaign.name}">-</strong></p>
+    </div>
+
+    <div class="arms-card" style="max-width:500px;">
+        <div class="arms-card-header">
+            <h3 class="arms-card-title"><i class="bi bi-play-circle"></i> Run Configuration</h3>
         </div>
+        <div class="arms-card-body">
+            <form th:action="@{/campaigns/{id}/start-run(id=${campaign.id})}" method="post">
+                <div class="mb-4">
+                    <label class="form-label" for="description">Run Description <span class="text-muted">(optional)</span></label>
+                    <textarea class="form-control" id="description" name="description" rows="3"></textarea>
+                </div>
 
-        <button class="btn btn-success" type="submit">
-            <i class="bi bi-play-circle"></i> Start Run
-        </button>
-        <a class="btn btn-secondary" th:href="@{/campaigns/{id}(id=${campaign.id})}">Cancel</a>
-    </form>
+                <div class="d-flex gap-2">
+                    <button class="btn-arms btn-arms-orange" type="submit">
+                        <i class="bi bi-play-circle"></i> Start Run
+                    </button>
+                    <a class="btn-arms btn-arms-outline" th:href="@{/campaigns/{id}(id=${campaign.id})}">Cancel</a>
+                </div>
+            </form>
+        </div>
+    </div>
 </main>
 </body>
 </html>

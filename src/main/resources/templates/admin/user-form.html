@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="en"
+      th:replace="~{layout :: layout(~{::title}, ~{::main})}">
+<head>
+    <title th:text="${pageTitle != null ? pageTitle : 'User'} + ' — ARMS'">User</title>
+</head>
+<body>
+<main th:with="currentPage='admin-users'">
+    <div class="arms-breadcrumb">
+        <a th:href="@{/admin/users}">Users</a>
+        <span class="arms-breadcrumb-sep">/</span>
+        <span class="arms-breadcrumb-current" th:text="${pageTitle}">User</span>
+    </div>
+
+    <div class="page-header">
+        <h1 th:text="${pageTitle}">User</h1>
+    </div>
+
+    <div class="arms-card" style="max-width:720px;">
+        <div class="arms-card-header">
+            <h3 class="arms-card-title"><i class="bi bi-person-gear"></i> User Details</h3>
+        </div>
+        <div class="arms-card-body">
+            <!-- Flash messages -->
+            <div th:if="${message}" class="alert-arms alert-arms-success mb-3" th:text="${message}"></div>
+            <div th:if="${error}" class="alert-arms alert-arms-danger mb-3" th:text="${error}"></div>
+            <div th:if="${#fields.hasErrors('username') or #fields.hasErrors('displayName') or #fields.hasErrors('email') or #fields.hasErrors('password') or #fields.hasErrors('roles')}" class="alert-arms alert-arms-danger mb-3">
+                <ul class="mb-0" style="padding-left:1.25rem;">
+                    <li th:each="err : ${#fields.errors('username')}" th:text="${err}"></li>
+                    <li th:each="err : ${#fields.errors('displayName')}" th:text="${err}"></li>
+                    <li th:each="err : ${#fields.errors('email')}" th:text="${err}"></li>
+                    <li th:each="err : ${#fields.errors('password')}" th:text="${err}"></li>
+                    <li th:each="err : ${#fields.errors('roles')}" th:text="${err}"></li>
+                </ul>
+            </div>
+
+            <!-- Determine form action and method based on whether we're creating or editing -->
+            <form th:action="${user.id != null ? '/admin/users/' + user.id : '/admin/users'}"
+                  th:object="${user}" method="post">
+                <input type="hidden" th:if="${user.id != null}" name="id" th:value="${user.id}"/>
+                <input type="hidden" th:if="${user.id != null}" name="_method" value="put"/>
+
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <div class="mb-3">
+                            <label class="form-label" for="username">Username *</label>
+                            <input class="form-control" id="username" th:field="*{username}" required
+                                   style="max-width:400px;"
+                                   th:readonly="${user.id != null}"
+                                   th:placeholder="${user.id != null} ? 'Read-only' : 'jdoe3'"/>
+                            <div class="text-danger" th:if="${#fields.hasErrors('username')}" th:errors="*{username}"></div>
+                            <small class="text-muted" th:if="${user.id != null}">Username cannot be changed after creation.</small>
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="mb-3">
+                            <label class="form-label" for="displayName">Display Name *</label>
+                            <input class="form-control" id="displayName" th:field="*{displayName}" required
+                                   style="max-width:400px;" placeholder="Jane Doe"/>
+                            <div class="text-danger" th:if="${#fields.hasErrors('displayName')}" th:errors="*{displayName}"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label" for="email">Email</label>
+                    <input class="form-control" id="email" th:field="*{email}"
+                           style="max-width:400px;" type="email" placeholder="jdoe@virginia.edu"/>
+                    <div class="text-danger" th:if="${#fields.hasErrors('email')}" th:errors="*{email}"></div>
+                </div>
+
+                <!-- Password — only shown on create -->
+                <div th:if="${user.id == null}">
+                    <div class="mb-4">
+                        <label class="form-label" for="password">Password *</label>
+                        <input class="form-control" id="password" th:field="*{password}" required
+                               style="max-width:400px;" type="password" placeholder="At least 4 characters"/>
+                        <div class="text-danger" th:if="${#fields.hasErrors('password')}" th:errors="*{password}"></div>
+                    </div>
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label">Roles *</label>
+                    <div class="d-flex flex-column gap-2" th:if="${user.id != null}">
+                        <!-- Edit mode: checkboxes -->
+                        <div th:each="role : ${T(edu.virginia.arms.entity.enums.UserRole).values()}">
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox"
+                                       th:id="'role-' + ${role}"
+                                       name="roles"
+                                       th:value="${role}"
+                                       th:checked="${user.roles != null and user.roles.contains(role)}"/>
+                                <label class="form-check-label" th:for="'role-' + ${role}" th:text="${role}">ROLE</label>
+                            </div>
+                        </div>
+                    </div>
+                    <div th:if="${user.id == null}">
+                        <!-- Create mode: checkboxes -->
+                        <div th:each="role : ${T(edu.virginia.arms.entity.enums.UserRole).values()}">
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox"
+                                       th:id="'role-' + ${role}"
+                                       name="roles"
+                                       th:value="${role}"
+                                       th:checked="${user.roles != null and user.roles.contains(role)}"/>
+                                <label class="form-check-label" th:for="'role-' + ${role}" th:text="${role}">ROLE</label>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="text-danger" th:if="${#fields.hasErrors('roles')}" th:errors="*{roles}"></div>
+                </div>
+
+                <!-- Enabled toggle — only shown on edit -->
+                <div class="mb-4" th:if="${user.id != null}">
+                    <div class="form-check form-switch">
+                        <input class="form-check-input" type="checkbox"
+                               id="enabled" th:field="*{enabled}" role="switch"/>
+                        <label class="form-check-label" for="enabled">
+                            Account is <span th:text="${user.enabled} ? 'enabled' : 'disabled'">enabled</span>
+                        </label>
+                    </div>
+                    <small class="text-muted">Disabled users cannot log in but their records are preserved.</small>
+                </div>
+
+                <div class="d-flex gap-2">
+                    <button class="btn-arms btn-arms-orange" type="submit">
+                        <i class="bi bi-check-lg"></i>
+                        <span th:text="${user.id != null} ? 'Save Changes' : 'Create User'">Save</span>
+                    </button>
+                    <a class="btn-arms btn-arms-outline" th:href="@{/admin/users}">Cancel</a>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Password reset — only shown on edit -->
+    <div class="arms-card" style="max-width:720px;" th:if="${user.id != null}">
+        <div class="arms-card-header">
+            <h3 class="arms-card-title"><i class="bi bi-key"></i> Reset Password</h3>
+        </div>
+        <div class="arms-card-body">
+            <form th:action="@{/admin/users/{id}/password(id=${user.id})}" method="post">
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <div class="mb-3">
+                            <label class="form-label" for="newPassword">New Password *</label>
+                            <input class="form-control" id="newPassword" name="newPassword"
+                                   type="password" style="max-width:400px;"
+                                   placeholder="At least 4 characters" required/>
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="mb-3">
+                            <label class="form-label" for="confirmPassword">Confirm Password *</label>
+                            <input class="form-control" id="confirmPassword" name="confirmPassword"
+                                   type="password" style="max-width:400px;"
+                                   placeholder="Re-enter password" required/>
+                        </div>
+                    </div>
+                </div>
+                <button class="btn-arms btn-arms-danger" type="submit">
+                    <i class="bi bi-key"></i> Reset Password
+                </button>
+            </form>
+        </div>
+    </div>
+</main>
+</body>
+</html>

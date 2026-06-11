@@ -2,6 +2,7 @@ package edu.virginia.arms.repository;
 
 import edu.virginia.arms.entity.User;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
 import org.springframework.stereotype.Repository;
 
 import java.util.Optional;
@@ -24,4 +25,20 @@ public interface UserRepository extends JpaRepository<User, UUID> {
      * Count active (non-deleted) users — used by admin seed logic.
      */
     long countByDeletedAtIsNull();
+
+    /**
+     * Find active users whose username or display name contains the search term,
+     * ordered by display name then username. Supports pagination.
+     */
+    @Query("SELECT u FROM User u WHERE u.deletedAt IS NULL AND (" +
+           "LOWER(u.username) LIKE LOWER(%:term%) OR LOWER(u.displayName) LIKE LOWER(%:term%) OR LOWER(u.email) LIKE LOWER(%:term%))")
+    java.util.List<User> searchActiveUsers(@org.springframework.data.repository.query.Param("term") String term,
+                                           org.springframework.data.domain.Sort sort);
+
+    /**
+     * Count active users matching the search term.
+     */
+    @Query("SELECT COUNT(u) FROM User u WHERE u.deletedAt IS NULL AND (" +
+           "LOWER(u.username) LIKE LOWER(%:term%) OR LOWER(u.displayName) LIKE LOWER(%:term%) OR LOWER(u.email) LIKE LOWER(%:term%))")
+    long countActiveUsersMatching(@org.springframework.data.repository.query.Param("term") String term);
 }

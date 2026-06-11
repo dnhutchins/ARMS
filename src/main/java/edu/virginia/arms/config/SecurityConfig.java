@@ -260,10 +260,12 @@ public class SecurityConfig {
 
                 // Thymeleaf UI pages (require authentication)
                 .requestMatchers("/attest/**").authenticated()
+                .requestMatchers("/intercept/list").authenticated()
                 .requestMatchers("/admin/**").hasRole("ADMIN")
                 .requestMatchers("/admin/campaigns/**").hasRole("ADMIN")
                 .requestMatchers("/admin/runs/**").hasAnyRole("ADMIN", "CAMPAIGN_MANAGER")
                 .requestMatchers("/admin/audit").hasRole("AUDITOR")
+                .requestMatchers("/admin/users/**").hasRole("ADMIN")
 
                 // REST API endpoints (JWT Bearer via the API filter chain at Order 1)
                 .requestMatchers("/arms/api/v1/**").authenticated()

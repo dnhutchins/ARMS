@@ -5,67 +5,81 @@
     <title>Run Report — ARMS</title>
 </head>
 <body>
-<main>
-    <a th:href="@{/admin/campaigns}" class="btn btn-secondary mb-3">
-        <i class="bi bi-arrow-left"></i> Back to Campaigns
-    </a>
+<main th:with="currentPage='admin-run-report'">
+    <div class="arms-breadcrumb">
+        <a th:href="@{/admin/campaigns}">Campaign Mgmt</a>
+        <span class="arms-breadcrumb-sep">/</span>
+        <span class="arms-breadcrumb-current">Run Report</span>
+    </div>
 
     <div class="d-flex justify-content-between align-items-center mb-3">
         <h1>Run Report</h1>
-        <span class="badge"
-              th:classappend="${run.state.equals('ACTIVE')} ? 'bg-info' : 'bg-warning'"
-              th:text="${run.state}">STATUS</span>
+        <span class="badge-arms"
+              th:classappend="${run.state.equals('ACTIVE')} ? 'badge-arms-active' : 'badge-arms-pending'"
+              th:text="${run.state}">PENDING</span>
     </div>
 
     <!-- Stats -->
-    <div class="row mb-3">
-        <div class="col-md-4">
-            <div class="card text-center">
-                <div class="card-body">
-                    <h6 class="text-muted">Total Scope Items</h6>
-                    <h2 class="mb-0" th:text="${totalItems}">0</h2>
-                </div>
+    <div class="row g-3 mb-4">
+        <div class="col-sm-4">
+            <div class="stat-card blue-accent">
+                <div class="stat-card-value" th:text="${totalItems}">0</div>
+                <div class="stat-card-label">Total Scope Items</div>
             </div>
         </div>
-        <div class="col-md-4">
-            <div class="card text-center border-success">
-                <div class="card-body">
-                    <h6 class="text-muted">Decided</h6>
-                    <h2 class="mb-0 text-success" th:text="${decidedItems}">0</h2>
-                </div>
+        <div class="col-sm-4">
+            <div class="stat-card green-accent">
+                <div class="stat-card-value" style="color:var(--uva-green);" th:text="${decidedItems}">0</div>
+                <div class="stat-card-label">Decided</div>
             </div>
         </div>
-        <div class="col-md-4">
-            <div class="card text-center border-danger">
-                <div class="card-body">
-                    <h6 class="text-muted">Pending</h6>
-                    <h2 class="mb-0 text-danger" th:text="${pendingItems}">0</h2>
+        <div class="col-sm-4">
+            <div class="stat-card" style="border-left:3px solid var(--uva-orange);">
+                <div class="stat-card-value" style="color:var(--uva-orange);" th:text="${pendingItems}">0</div>
+                <div class="stat-card-label">Pending</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Completion progress -->
+    <div class="arms-card mb-4">
+        <div class="arms-card-body">
+            <div class="d-flex justify-content-between align-items-center mb-2">
+                <span class="form-label mb-0">Completion Progress</span>
+                <span style="font-family:'Libre Franklin',sans-serif;font-size:0.875rem;font-weight:700;color:var(--uva-blue);"
+                      th:text="${totalItems > 0 ? ((decidedItems * 100) / totalItems) : 0} + '%'">0%</span>
+            </div>
+            <div class="progress-bar-arms">
+                <div class="progress-bar-fill blue"
+                     th:style="'width:' + ${totalItems > 0 ? ((decidedItems * 100) / totalItems) : 0} + '%'">
                 </div>
             </div>
         </div>
     </div>
 
     <!-- Run details -->
-    <div class="card">
-        <div class="card-body">
-            <h5 class="card-title mb-3">Run Details</h5>
-            <dl class="row">
+    <div class="arms-card">
+        <div class="arms-card-header">
+            <h3 class="arms-card-title"><i class="bi bi-info-circle"></i> Run Details</h3>
+        </div>
+        <div class="arms-card-body">
+            <div class="arms-dl">
                 <th:block th:if="${run.campaign != null}">
-                    <dt class="col-sm-3">Campaign</dt>
-                    <dd class="col-sm-9">
+                    <dt>Campaign</dt>
+                    <dd>
                         <a th:href="@{/admin/campaigns/{id}/runs(id=${run.campaign.id})}"
-                           th:text="${run.campaign.name}">Campaign</a>
+                           th:text="${run.campaign.name}" style="color:var(--uva-link-blue);text-decoration:none;">Campaign</a>
                     </dd>
                 </th:block>
-                <dt class="col-sm-3">Run Number</dt>
-                <dd class="col-sm-9" th:text="${run.runNumber}">1</dd>
-                <dt class="col-sm-3">Started</dt>
-                <dd class="col-sm-9" th:if="${run.startedAt != null}" th:text="${#temporals.format(run.startedAt, 'yyyy-MM-dd HH:mm:ss')}">—</dd>
-                <dd class="col-sm-9 text-muted" th:if="${run.startedAt == null}">Not started</dd>
-                <dt class="col-sm-3">Ended</dt>
-                <dd class="col-sm-9" th:if="${run.endedAt != null}" th:text="${#temporals.format(run.endedAt, 'yyyy-MM-dd HH:mm:ss')}">—</dd>
-                <dd class="col-sm-9 text-muted" th:if="${run.endedAt == null}">—</dd>
-            </dl>
+                <dt>Run Number</dt>
+                <dd><span class="badge-arms badge-arms-info" th:text="'#' + ${run.runNumber}">#1</span></dd>
+                <dt>Started</dt>
+                <dd th:if="${run.startedAt != null}" th:text="${#temporals.format(run.startedAt, 'MMM dd, yyyy HH:mm:ss')}">—</dd>
+                <dd th:if="${run.startedAt == null}" class="text-muted">Not started</dd>
+                <dt>Ended</dt>
+                <dd th:if="${run.endedAt != null}" th:text="${#temporals.format(run.endedAt, 'MMM dd, yyyy HH:mm:ss')}">—</dd>
+                <dd th:if="${run.endedAt == null}" class="text-muted">—</dd>
+            </div>
         </div>
     </div>
 </main>

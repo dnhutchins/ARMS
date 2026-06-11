@@ -1,12 +1,13 @@
-/** ARMS — Attestation & Risk Management System */
+/** ARMS — Attestation & Recertification Management System */
 
 document.addEventListener('DOMContentLoaded', function () {
     // Auto-dismiss alerts after 5 seconds
-    var alerts = document.querySelectorAll('.alert:not(.alert-permanent)');
+    var alerts = document.querySelectorAll('.alert-arms:not(.alert-permanent)');
     alerts.forEach(function (alert) {
         setTimeout(function () {
-            var bsAlert = bootstrap.Alert.getOrCreateInstance(alert);
-            if (bsAlert) bsAlert.close();
+            alert.style.transition = 'opacity 300ms ease';
+            alert.style.opacity = '0';
+            setTimeout(function () { alert.remove(); }, 300);
         }, 5000);
     });
 

@@ -2,10 +2,11 @@ package edu.virginia.arms.service;
 
 import edu.virginia.arms.entity.User;
 import edu.virginia.arms.entity.enums.UserRole;
+import edu.virginia.arms.exception.ResourceNotFoundException;
 import edu.virginia.arms.repository.UserRepository;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.CommandLineRunner;
+import org.springframework.context.ApplicationContext;
 import org.springframework.context.ApplicationListener;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -21,7 +22,11 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import java.time.Instant;
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 import java.util.stream.Collectors;
+
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
 
 /**
  * Production-profile user management and authentication.
@@ -35,11 +40,26 @@ import java.util.stream.Collectors;
  */
 @Slf4j
 @Configuration
-@RequiredArgsConstructor
 @Profile("prod")
 public class UserService {
 
     private final UserRepository userRepository;
+    private final ApplicationContext applicationContext;
+
+    public UserService(UserRepository userRepository, ApplicationContext applicationContext) {
+        this.userRepository = userRepository;
+        this.applicationContext = applicationContext;
+    }
+
+    /**
+     * Lazily fetches the PasswordEncoder bean.
+     * This avoids a circular dependency: UserService is a @Configuration class that
+     * defines PasswordEncoder as a @Bean, so constructor-injecting PasswordEncoder
+     * would create a cycle (UserService → PasswordEncoder → UserService).
+     */
+    private PasswordEncoder getPasswordEncoder() {
+        return applicationContext.getBean(PasswordEncoder.class);
+    }
 
     /**
      * Database-backed UserDetailsService for Spring Security form login in prod.
@@ -113,7 +133,7 @@ public class UserService {
      * After first login, the admin should change the password via the admin UI.
      */
     @Bean
-    public CommandLineRunner seedAdminUser(PasswordEncoder encoder) {
+    public CommandLineRunner seedAdminUser() {
         return args -> {
             long userCount = userRepository.countByDeletedAtIsNull();
             if (userCount > 0) {
@@ -123,7 +143,7 @@ public class UserService {
 
             User admin = User.builder()
                     .username("admin")
-                    .encodedPassword(encoder.encode("admin"))
+                    .encodedPassword(passwordEncoder().encode("admin"))
                     .email("admin@localhost")
                     .displayName("System Administrator")
                     .enabled(true)
@@ -134,6 +154,143 @@ public class UserService {
             log.info("Seeded default admin user (username=admin, password=admin) — please change the password after first login");
         };
     }
+
+    // ── CRUD operations for user management ──────────────────────────────────────
+
+    /**
+     * Create a new user with the given details and roles.
+     * Password is BCrypt-hashed before storage.
+     *
+     * @param username  unique login name
+     * @param displayName human-readable display name
+     * @param email     optional email address
+     * @param password  plain-text password (will be hashed)
+     * @param roles     set of roles to assign
+     * @return the created user
+     * @throws IllegalArgumentException if username already exists
+     */
+    public User createUser(String username, String displayName, String email,
+                           String password, Set<UserRole> roles) {
+        if (userRepository.findByUsernameAndDeletedAtIsNull(username).isPresent()) {
+            throw new IllegalArgumentException("Username already exists: " + username);
+        }
+
+        User user = User.builder()
+                .username(username)
+                .encodedPassword(passwordEncoder().encode(password))
+                .displayName(displayName)
+                .email(email)
+                .enabled(true)
+                .roles(new java.util.ArrayList<>(roles))
+                .build();
+
+        return userRepository.save(user);
+    }
+
+    /**
+     * Update an existing user's display name, email, roles, and enabled status.
+     *
+     * @param id          user UUID
+     * @param displayName new display name
+     * @param email       new email
+     * @param roles       new role set
+     * @param enabled     new enabled status
+     */
+    public void updateUser(UUID id, String displayName, String email,
+                           Set<UserRole> roles, Boolean enabled) {
+        User user = userRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("User not found: " + id));
+
+        user.setDisplayName(displayName);
+        user.setEmail(email);
+        user.setRoles(new java.util.ArrayList<>(roles));
+        user.setEnabled(enabled);
+        userRepository.save(user);
+        log.info("Updated user: {}", user.getUsername());
+    }
+
+    /**
+     * Reset a user's password to a new plain-text value (BCrypt-hashed).
+     *
+     * @param id         user UUID
+     * @param newPassword plain-text password
+     */
+    public void resetPassword(UUID id, String newPassword) {
+        User user = userRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("User not found: " + id));
+
+        user.setEncodedPassword(passwordEncoder().encode(newPassword));
+        userRepository.save(user);
+        log.info("Reset password for user: {}", user.getUsername());
+    }
+
+    /**
+     * Toggle a user's enabled/disabled status.
+     *
+     * @param id user UUID
+     */
+    public void toggleEnabled(UUID id) {
+        User user = userRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("User not found: " + id));
+
+        user.setEnabled(!user.getEnabled());
+        userRepository.save(user);
+        log.info("Toggled enabled for user {}: {}", user.getUsername(), user.getEnabled());
+    }
+
+    /**
+     * Soft-delete a user by setting deletedAt to the current timestamp.
+     *
+     * @param id user UUID
+     */
+    public void softDeleteUser(UUID id) {
+        User user = userRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("User not found: " + id));
+
+        user.setDeletedAt(Instant.now());
+        userRepository.save(user);
+        log.info("Soft-deleted user: {}", user.getUsername());
+    }
+
+    /**
+     * Search active users by username, display name, or email.
+     *
+     * @param term     search term
+     * @param pageable pagination info
+     * @return paginated results
+     */
+    public Page<User> searchUsers(String term, org.springframework.data.domain.Pageable pageable) {
+        // Use the repo's search which returns a List + count separately for pagination
+        List<User> users = userRepository.searchActiveUsers(
+                "%" + term.toLowerCase() + "%",
+                pageable.getSort());
+        long total = userRepository.countActiveUsersMatching(
+                "%" + term.toLowerCase() + "%");
+        int start = (int) pageable.getOffset();
+        int end = Math.min(start + pageable.getPageSize(), users.size());
+        List<User> page = users.subList(start, end);
+        return new org.springframework.data.domain.PageImpl<>(page, pageable, total);
+    }
+
+    /**
+     * List all active (non-deleted) users with pagination.
+     */
+    public Page<User> listAllActiveUsers(org.springframework.data.domain.Pageable pageable) {
+        Page<User> pageResult = userRepository.findAll(
+                org.springframework.data.domain.PageRequest.of(
+                        pageable.getPageNumber(), pageable.getPageSize(), pageable.getSort()));
+        long total = userRepository.countByDeletedAtIsNull();
+        return new PageImpl<>(pageResult.getContent(), pageable, total);
+    }
+
+    /**
+     * Get a user by UUID, returning an Optional.
+     */
+    public java.util.Optional<User> getUserById(UUID id) {
+        return userRepository.findById(id);
+    }
+
+    // ── End CRUD operations ──────────────────────────────────────────────────────
 
     /**
      * Updates the last_login_at timestamp for a user after successful authentication.

@@ -5,66 +5,76 @@
     <title>My Attestation Items — ARMS</title>
 </head>
 <body>
-<main>
-    <div class="d-flex justify-content-between align-items-center mb-3">
-        <h1>My Attestation Items</h1>
-        <a th:href="@{/attest/bulk}" class="btn btn-primary">
-            <i class="bi bi-check-all"></i> Bulk Attest
-        </a>
+<main th:with="currentPage='attest-list'">
+    <!-- Page Header -->
+    <div class="page-header">
+        <div class="d-flex justify-content-between align-items-start">
+            <div>
+                <h1>My Attestation Items</h1>
+                <p class="page-header-text">Items assigned to you for review and decision</p>
+            </div>
+            <a class="btn-arms btn-arms-orange" th:href="@{/attest/bulk}">
+                <i class="bi bi-check-all"></i> Bulk Attest
+            </a>
+        </div>
     </div>
 
-    <div class="card">
-        <div class="card-body">
-            <div class="table-responsive" th:if="${items != null and !items.empty}">
-                <table class="table table-hover">
-                    <thead>
-                        <tr>
-                            <th>Subject</th>
-                            <th>Resource</th>
-                            <th>Status</th>
-                            <th>Due</th>
-                            <th>Actions</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        <tr th:each="item : ${items}">
-                            <td th:text="${item.subjectLabel}">Subject</td>
-                            <td th:text="${item.resourceLabel ?: '—'}">Resource</td>
-                            <td>
-                                <span class="badge"
-                                      th:classappend="${item.isDecided()} ? 'bg-success' : 'bg-warning'"
-                                      th:text="${item.isDecided()} ? 'DECIDED' : 'PENDING'">STATUS</span>
-                            </td>
-                            <td th:if="${item.dueDate != null}"
-                                th:text="${#temporals.format(item.dueDate, 'yyyy-MM-dd')}"
-                                th:classappend="${item.dueDate != null && item.dueDate.isBefore(java.time.Instant.now()) ? 'text-danger' : ''}">Due</td>
-                            <td th:if="${item.dueDate == null}" class="text-muted">—</td>
-                            <td>
-                                <a th:href="@{/campaigns/attest/{id}(id=${item.id})}" class="btn btn-sm btn-primary">Review</a>
-                            </td>
-                        </tr>
-                    </tbody>
-                </table>
-            </div>
-            <p th:if="${items == null or items.empty}" class="text-muted text-center py-3">
-                No pending items. You're all caught up!
-            </p>
-
-            <!-- Pagination -->
-            <nav th:if="${items != null and items.totalPages > 1}" class="mt-3">
-                <ul class="pagination justify-content-center">
-                    <li class="page-item" th:each="i : ${#numbers.sequence(0, items.totalPages - 1)}"
-                        th:classappend="${i == items.number} ? 'active' : ''">
-                        <a class="page-link"
-                           th:href="@{/campaigns/attest(page=${i}, size=${items.size})}"
-                           th:text="${i + 1}">1</a>
-                    </li>
-                </ul>
-                <div class="text-muted text-center mt-1">
-                    Page <span th:text="${items.number + 1}">1</span> of <span th:text="${items.totalPages}">1</span>
-                </div>
-            </nav>
+    <div class="arms-card">
+        <div class="table-responsive" th:if="${items != null and !items.empty}">
+            <table class="arms-table">
+                <thead>
+                    <tr>
+                        <th>Subject</th>
+                        <th>Resource</th>
+                        <th>Status</th>
+                        <th>Due Date</th>
+                        <th style="width:120px;">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr th:each="item : ${items}">
+                        <td th:text="${item.subjectLabel}">Subject Name</td>
+                        <td th:text="${item.resourceLabel ?: '—'}">Resource</td>
+                        <td>
+                            <span class="badge-arms"
+                                  th:classappend="${item.isDecided()} ? 'badge-arms-decided' : 'badge-arms-pending'"
+                                  th:text="${item.isDecided()} ? 'Decided' : 'Pending'">PENDING</span>
+                        </td>
+                        <td th:if="${item.dueDate != null}">
+                            <span th:text="${#temporals.format(item.dueDate, 'MMM dd, yyyy')}">Due</span>
+                            <span th:if="${item.dueDate != null && item.dueDate.isBefore(java.time.Instant.now())}"
+                                  style="color:var(--uva-emergency);font-size:0.75rem;font-weight:600;"> (Overdue)</span>
+                        </td>
+                        <td th:if="${item.dueDate == null}" class="text-muted">—</td>
+                        <td>
+                            <a th:href="@{/campaigns/attest/{id}(id=${item.id})}"
+                               class="btn-arms btn-arms-outline btn-sm">
+                                <i class="bi bi-eye"></i> Review
+                            </a>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
         </div>
+        <div th:if="${items == null or items.empty}" class="empty-state">
+            <i class="bi bi-check-circle"></i>
+            <p>No pending items. You're all caught up!</p>
+        </div>
+
+        <!-- Pagination -->
+        <nav th:if="${items != null and items.totalPages > 1}">
+            <ul class="arms-pagination">
+                <li th:each="i : ${#numbers.sequence(0, items.totalPages - 1)}">
+                    <span th:if="${i == items.number}" th:text="${i + 1}">1</span>
+                    <a th:if="${i != items.number}"
+                       th:href="@{/campaigns/attest(page=${i}, size=${items.size})}"
+                       th:text="${i + 1}">1</a>
+                </li>
+            </ul>
+            <p class="text-muted text-center" style="font-size:0.8125rem;">
+                Page <span th:text="${items.number + 1}">1</span> of <span th:text="${items.totalPages}">1</span>
+            </p>
+        </nav>
     </div>
 </main>
 </body>

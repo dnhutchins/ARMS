@@ -33,7 +33,8 @@ public interface ScopeItemRepository extends JpaRepository<ScopeItem, UUID> {
     @Query("SELECT si FROM ScopeItem si WHERE si.subjectId = :subjectId AND si.campaignRun.state = 'active' AND si.deletedAt IS NULL")
     List<ScopeItem> findBySubjectIdAndActiveRun(@Param("subjectId") String subjectId);
 
-    @Query("SELECT si FROM ScopeItem si LEFT JOIN si.campaignRun cr WHERE cr.state = 'active' AND si.deletedAt IS NULL " +
+    @Query("SELECT DISTINCT si FROM ScopeItem si LEFT JOIN FETCH si.campaignRun cr LEFT JOIN FETCH cr.campaign " +
+           "WHERE cr.state = 'active' AND si.deletedAt IS NULL " +
            "AND (si.assignedCertifierId = :eppn OR si.certifierHint = :eppn) ORDER BY si.dueDate ASC")
     List<ScopeItem> findPendingForUser(@Param("eppn") String eppn);
 

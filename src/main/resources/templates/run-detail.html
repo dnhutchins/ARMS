@@ -5,75 +5,117 @@
     <title>Run — ARMS</title>
 </head>
 <body>
-<main>
-    <nav aria-label="breadcrumb">
-        <ol class="breadcrumb">
-            <li class="breadcrumb-item"><a th:href="@{/campaigns}">Campaigns</a></li>
-            <li class="breadcrumb-item"><a th:href="@{/campaigns/{id}(id=${run.campaign.id})}"
-                                           th:text="${run.campaign.name}">Campaign</a></li>
-            <li class="breadcrumb-item active" th:text="'Run #' + ${run.runNumber}">Run</li>
-        </ol>
-    </nav>
+<main th:with="currentPage='admin-campaign-runs'">
+    <div class="arms-breadcrumb">
+        <a th:href="@{/campaigns}">Campaigns</a>
+        <span class="arms-breadcrumb-sep">/</span>
+        <a th:href="@{/campaigns/{id}(id=${run.campaign.id})}" th:text="${run.campaign.name}">Campaign</a>
+        <span class="arms-breadcrumb-sep">/</span>
+        <span class="arms-breadcrumb-current">Run #<span th:text="${run.runNumber}">1</span></span>
+    </div>
 
-    <h1>Run #<span th:text="${run.runNumber}">1</span></h1>
-    <p class="text-muted" th:text="${run.campaign.name}">Campaign</p>
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <h1 class="mb-0">Run #<span th:text="${run.runNumber}">1</span></h1>
+        <span class="badge-arms"
+              th:classappend="${run.state.equals('ACTIVE')} ? 'badge-arms-active' :
+                             ${run.state.equals('PENDING')} ? 'badge-arms-pending' : 'badge-arms-info'"
+              th:text="${run.state}">PENDING</span>
+    </div>
+    <p class="page-header-text mb-0" th:text="${run.campaign.name}">Campaign</p>
 
-    <div class="row mb-3">
-        <div class="col-md-3">
-            <strong>State:</strong>
-            <span class="badge bg-secondary" th:text="${run.state}">PENDING</span>
+    <!-- Stats row -->
+    <div class="row g-3 mb-4">
+        <div class="col-sm-3">
+            <div class="stat-card blue-accent">
+                <div class="stat-card-value" th:text="${run.totalItems}">0</div>
+                <div class="stat-card-label">Total Items</div>
+            </div>
         </div>
-        <div class="col-md-3">
-            <strong>Total Items:</strong> <span th:text="${run.totalItems}">0</span>
+        <div class="col-sm-3">
+            <div class="stat-card green-accent">
+                <div class="stat-card-value" style="color:var(--uva-green);" th:text="${run.decidedItems}">0</div>
+                <div class="stat-card-label">Decided</div>
+            </div>
         </div>
-        <div class="col-md-3">
-            <strong>Decided:</strong> <span th:text="${run.decidedItems}">0</span>
+        <div class="col-sm-3">
+            <div class="stat-card" style="border-left:3px solid var(--uva-orange);">
+                <div class="stat-card-value" style="color:var(--uva-orange);" th:text="${run.pendingItems}">0</div>
+                <div class="stat-card-label">Pending</div>
+            </div>
         </div>
-        <div class="col-md-3">
-            <strong>Pending:</strong> <span th:text="${run.pendingItems}">0</span>
+        <div class="col-sm-3">
+            <div class="stat-card">
+                <div class="arms-card-body" style="padding:1.25rem;">
+                    <div class="mb-2">
+                        <span style="font-family:'Libre Franklin',sans-serif;font-size:0.75rem;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:var(--uva-gray-text);">Progress</span>
+                    </div>
+                    <div class="progress-bar-arms">
+                        <div class="progress-bar-fill green"
+                             th:style="'width:' + ${run.totalItems > 0 ? ((run.decidedItems * 100) / run.totalItems) : 0} + '%'">
+                        </div>
+                    </div>
+                    <small style="font-family:'Libre Franklin',sans-serif;font-size:0.75rem;color:var(--uva-gray-text);"
+                           th:text="${run.totalItems > 0 ? ((run.decidedItems * 100) / run.totalItems) : 0} + '%'">0%</small>
+                </div>
+            </div>
         </div>
     </div>
 
-    <div class="mb-3">
-        <a class="btn btn-success" th:if="${run.state.equals('ACTIVE')}"
-           th:href="@{/campaigns/{id}/runs/{runId}/close(id=${run.campaignId}, runId=${run.id})}">
+    <div th:if="${run.state.equals('ACTIVE')}">
+        <a class="btn-arms btn-arms-primary mb-4" th:href="@{/campaigns/{id}/runs/{runId}/close(id=${run.campaignId}, runId=${run.id})}">
             <i class="bi bi-check-circle"></i> Close Run
         </a>
     </div>
 
-    <h2>Scope Items</h2>
-    <table class="table table-sm table-striped">
-        <thead>
-        <tr>
-            <th>Subject</th>
-            <th>Type</th>
-            <th>Certifier</th>
-            <th>Decision</th>
-            <th>Due Date</th>
-            <th>Actions</th>
-        </tr>
-        </thead>
-        <tbody>
-        <tr th:each="item : ${items}">
-            <td th:text="${item.subjectLabel}">Subject</td>
-            <td th:text="${item.subjectType}">USER_ACCESS</td>
-            <td th:text="${item.assignedCertifierId}">-</td>
-            <td>
-                <span th:if="${item.decision != null}"
-                      th:text="${item.decision.decision}">-</span>
-                <span th:unless="${item.decision != null}" class="text-muted">Pending</span>
-            </td>
-            <td th:text="${item.dueDate != null ? #temporals.format(item.dueDate, 'yyyy-MM-dd HH:mm') : '-'}">-</td>
-            <td>
-                <a class="btn btn-sm btn-outline-primary"
-                   th:href="@{/campaigns/scope-items/{id}(id=${item.id})}">View</a>
-            </td>
-        </tr>
-        <tr th:if="${#lists.isEmpty(items)}">
-            <td colspan="6" class="text-center text-muted">No scope items.</td>
-        </tr>
-        </tbody>
-    </table>
+    <!-- Scope Items -->
+    <div class="arms-card">
+        <div class="arms-card-header">
+            <h3 class="arms-card-title">Scope Items</h3>
+        </div>
+        <div class="table-responsive">
+            <table class="arms-table">
+                <thead>
+                    <tr>
+                        <th>Subject</th>
+                        <th>Type</th>
+                        <th>Certifier</th>
+                        <th>Decision</th>
+                        <th>Due Date</th>
+                        <th style="width:100px;">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr th:each="item : ${items}">
+                        <td th:text="${item.subjectLabel}">Subject</td>
+                        <td><span class="badge-arms badge-arms-info" th:text="${item.subjectType}">TYPE</span></td>
+                        <td th:text="${item.assignedCertifierId}">-</td>
+                        <td>
+                            <span th:if="${item.decision != null}"
+                                  th:classappend="${item.decision.decision.equals('APPROVE')} ? 'badge-arms-active' : 'badge-arms-pending'"
+                                  th:class="badge-arms"
+                                  th:text="${item.decision.decision}">-</span>
+                            <span th:unless="${item.decision != null}" class="text-muted">Pending</span>
+                        </td>
+                        <td th:text="${item.dueDate != null ? #temporals.format(item.dueDate, 'MMM dd, yyyy') : '-'}">-</td>
+                        <td>
+                            <a class="btn-arms btn-arms-outline btn-sm"
+                               th:href="@{/campaigns/scope-items/{id}(id=${item.id})}">
+                                <i class="bi bi-eye"></i> View
+                            </a>
+                        </td>
+                    </tr>
+                    <tr th:if="${items == null or #lists.isEmpty(items)}">
+                        <td colspan="6">
+                            <div class="empty-state">
+                                <i class="bi bi-inbox"></i>
+                                <p>No scope items.</p>
+                            </div>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
 </main>
 </body>
 </html>

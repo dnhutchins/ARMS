@@ -1,128 +1,158 @@
 <!DOCTYPE html>
-<html xmlns:th="http://www.thymeleaf.org" lang="en">
+<html xmlns:th="http://www.thymeleaf.org" lang="en"
+      th:fragment="layout(title, content)">
 <head>
     <meta charset="UTF-8"/>
     <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-    <title th:text="${pageTitle != null ? pageTitle + ' — ARMS' : 'ARMS — Attestation &amp; Risk Management System'}">ARMS</title>
+    <title th:replace="${title}">ARMS — Attestation &amp; Recertification Management System</title>
     <link rel="icon" type="image/x-icon" th:href="@{/favicon.ico}"/>
-    <link rel="stylesheet" th:href="@{/css/main.css}"/>
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css"/>
+    <!-- Google Fonts: Libre Franklin + Libre Caslon Text (UVA brand alternatives) -->
+    <link rel="preconnect" href="https://fonts.googleapis.com"/>
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+    <link href="https://fonts.googleapis.com/css2?family=Libre+Caslon+Text:ital@0;1&family=Libre+Franklin:wght@400;500;600;700;800&display=swap" rel="stylesheet"/>
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css"/>
+    <link rel="stylesheet" th:href="@{/css/main.css}"/>
 </head>
 <body>
-<nav class="navbar navbar-expand-lg navbar-dark bg-dark" th:fragment="navbar">
-    <div class="container-fluid">
-        <a class="navbar-brand" th:href="@{/dashboard}">ARMS</a>
-        <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#mainNav">
-            <span class="navbar-toggler-icon"></span>
-        </button>
-        <div class="collapse navbar-collapse" id="mainNav">
-            <ul class="navbar-nav me-auto">
-                <li class="nav-item"><a class="nav-link" th:href="@{/dashboard}">Dashboard</a></li>
-                <li class="nav-item"><a class="nav-link" th:href="@{/campaigns}">Campaigns</a></li>
-                <li class="nav-item"><a class="nav-link" th:href="@{/connectors}">Connectors</a></li>
-                <li class="nav-item"><a class="nav-link" th:href="@{/attest/bulk}">Bulk Attest</a></li>
-            </ul>
-            <span class="navbar-text text-white" th:if="${#authentication != null}">
-                <span th:text="${#authentication.name}">user</span>
-            </span>
-        </div>
-    </div>
-</nav>
+<div class="sidebar-wrapper">
 
-<div class="container-fluid mt-3">
-    <div class="row">
-        <!-- Flash messages -->
-        <div class="col-12" th:if="${message != null}">
-            <div class="alert alert-success alert-dismissible fade show" role="alert">
-                <i class="bi bi-check-circle"></i> <span th:text="${message}">Success</span>
-                <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+    <!-- ── Sidebar ──────────────────────────────────────────── -->
+    <aside class="sidebar" id="sidebar">
+        <div class="sidebar-brand">
+            <a class="sidebar-brand-logo" th:href="@{/dashboard}">
+                <!-- UVA Orange Block V SVG -->
+                <svg class="block-v-svg" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                    <path d="M4 4H13L18 22L23 4H32L20.5 22L25 32H11L15.5 22L4 4Z" fill="#E57200"/>
+                </svg>
+                <div class="sidebar-brand-text">
+                    <span class="sidebar-brand-title">ARMS</span>
+                    <span class="sidebar-brand-subtitle">Attestation &amp; Recertification</span>
+                </div>
+            </a>
+        </div>
+
+        <nav class="sidebar-nav">
+            <div class="sidebar-section-label">Main</div>
+            <a class="sidebar-link" th:href="@{/dashboard}"
+               th:classappend="${currentPage == 'dashboard'} ? ' active' : ''">
+                <i class="bi bi-grid-1x2-fill"></i> Dashboard
+            </a>
+            <a class="sidebar-link" th:href="@{/campaigns}"
+               th:classappend="${currentPage == 'campaigns' or currentPage == 'campaign-detail' or currentPage == 'campaign-form'} ? ' active' : ''">
+                <i class="bi bi-bullseye"></i> Campaigns
+            </a>
+            <a class="sidebar-link" th:href="@{/connectors}"
+               th:classappend="${currentPage == 'connectors' or currentPage == 'connector-form'} ? ' active' : ''">
+                <i class="bi bi-plug"></i> Connectors
+            </a>
+
+            <div class="sidebar-divider"></div>
+            <div class="sidebar-section-label">Certification</div>
+            <a class="sidebar-link" th:href="@{/attest}"
+               th:classappend="${currentPage == 'attest-list' or currentPage == 'attest-detail' or currentPage == 'attest-bulk'} ? ' active' : ''">
+                <i class="bi bi-clipboard-check"></i> My Items
+            </a>
+            <a class="sidebar-link" th:href="@{/attest/bulk}"
+               th:classappend="${currentPage == 'attest-bulk'} ? ' active' : ''">
+                <i class="bi bi-check-all"></i> Bulk Attest
+            </a>
+            <a class="sidebar-link" th:href="@{/intercept/list}"
+               th:classappend="${currentPage == 'intercept'} ? ' active' : ''">
+                <i class="bi bi-arrows-angle-contract"></i> Intercept
+            </a>
+
+            <div class="sidebar-divider"></div>
+            <div class="sidebar-section-label">Administration</div>
+            <a class="sidebar-link" th:href="@{/admin/campaigns}"
+               th:classappend="${currentPage == 'admin-campaigns' or currentPage == 'admin-campaign-runs' or currentPage == 'admin-run-report'} ? ' active' : ''">
+                <i class="bi bi-kanban"></i> Campaign Mgmt
+            </a>
+            <a class="sidebar-link" th:href="@{/admin/audit}"
+               th:classappend="${currentPage == 'audit'} ? ' active' : ''">
+                <i class="bi bi-shield-lock"></i> Audit Log
+            </a>
+            <a class="sidebar-link" th:href="@{/admin/users}"
+               th:classappend="${currentPage == 'admin-users' or currentPage == 'admin-user-form'} ? ' active' : ''">
+                <i class="bi bi-people"></i> Users
+            </a>
+        </nav>
+
+        <div class="sidebar-footer">
+            <div class="sidebar-user" th:if="${#authentication != null}">
+                <div class="sidebar-user-avatar" th:text="${#strings.toUpperCase(#strings.substring(#authentication.name, 0, 1))}">U</div>
+                <div class="sidebar-user-info">
+                    <div class="sidebar-user-name" th:text="${#authentication.name}">user@virginia.edu</div>
+                    <div class="sidebar-user-role">Certifier</div>
+                </div>
+                <a class="sidebar-logout" th:href="@{/logout}" title="Sign out">
+                    <i class="bi bi-box-arrow-right"></i>
+                </a>
             </div>
         </div>
-        <div class="col-12" th:if="${error != null}">
-            <div class="alert alert-danger alert-dismissible fade show" role="alert">
-                <i class="bi bi-exclamation-triangle"></i> <span th:text="${error}">Error</span>
-                <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+    </aside>
+
+    <!-- ── Main Content ─────────────────────────────────────── -->
+    <div class="main-content">
+        <div class="page-top-bar"></div>
+
+        <div class="page-content">
+            <!-- Flash messages -->
+            <div th:if="${message != null}">
+                <div class="alert-arms alert-arms-success" role="alert">
+                    <i class="bi bi-check-circle-fill"></i>
+                    <span th:text="${message}">Success</span>
+                    <a class="ms-auto" style="cursor:pointer" onclick="this.parentElement.remove()">
+                        <i class="bi bi-x"></i>
+                    </a>
+                </div>
             </div>
-        </div>
-    </div>
-    <div class="row">
-        <main class="col-md-12">
+            <div th:if="${error != null}">
+                <div class="alert-arms alert-arms-danger" role="alert">
+                    <i class="bi bi-exclamation-triangle-fill"></i>
+                    <span th:text="${error}">Error</span>
+                    <a class="ms-auto" style="cursor:pointer" onclick="this.parentElement.remove()">
+                        <i class="bi bi-x"></i>
+                    </a>
+                </div>
+            </div>
+
+            <!-- Page content injected here -->
             <th:block th:replace="${content}"/>
-        </main>
+        </div>
+
+        <footer class="arms-footer">
+            <span>ARMS &copy; 2025 <a href="https://www.virginia.edu">University of Virginia</a> &middot; Excellence for a Purpose</span>
+        </footer>
     </div>
 </div>
 
-<th:block th:fragment="layout(title, content)">
-    <head>
-        <title th:replace="${title}">Title</title>
-        <link rel="icon" type="image/x-icon" th:href="@{/favicon.ico}"/>
-        <link rel="stylesheet" th:href="@{/css/main.css}"/>
-        <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css"/>
-        <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css"/>
-    </head>
-    <body>
-        <nav class="navbar navbar-expand-lg navbar-dark bg-dark">
-            <div class="container-fluid">
-                <a class="navbar-brand" th:href="@{/dashboard}">ARMS</a>
-                <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#mainNav">
-                    <span class="navbar-toggler-icon"></span>
-                </button>
-                <div class="collapse navbar-collapse" id="mainNav">
-                    <ul class="navbar-nav me-auto">
-                        <li class="nav-item"><a class="nav-link" th:href="@{/dashboard}">Dashboard</a></li>
-                        <li class="nav-item"><a class="nav-link" th:href="@{/campaigns}">Campaigns</a></li>
-                        <li class="nav-item"><a class="nav-link" th:href="@{/connectors}">Connectors</a></li>
-                        <li class="nav-item"><a class="nav-link" th:href="@{/attest/bulk}">Bulk Attest</a></li>
-                    </ul>
-                    <span class="navbar-text text-white" th:if="${#authentication != null}">
-                        <span th:text="${#authentication.name}">user</span>
-                    </span>
-                </div>
-            </div>
-        </nav>
+<!-- Mobile sidebar toggle -->
+<button class="sidebar-toggle" id="sidebarToggle" aria-label="Toggle navigation">
+    <i class="bi bi-list"></i>
+</button>
 
-        <div class="container-fluid mt-3">
-            <div class="row">
-                <!-- Flash messages -->
-                <div class="col-12" th:if="${message != null}">
-                    <div class="alert alert-success alert-dismissible fade show" role="alert">
-                        <i class="bi bi-check-circle"></i> <span th:text="${message}">Success</span>
-                        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
-                    </div>
-                </div>
-                <div class="col-12" th:if="${error != null}">
-                    <div class="alert alert-danger alert-dismissible fade show" role="alert">
-                        <i class="bi bi-exclamation-triangle"></i> <span th:text="${error}">Error</span>
-                        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
-                    </div>
-                </div>
-            </div>
-            <div class="row">
-                <main class="col-md-12">
-                    <th:block th:replace="${content}"/>
-                </main>
-            </div>
-        </div>
-
-        <footer class="text-muted py-3 mt-4 border-top">
-            <div class="container text-center">
-                <small>ARMS &copy; 2025 University of Virginia</small>
-            </div>
-        </footer>
-
-        <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
-        <script th:src="@{/js/main.js}"></script>
-    </body>
-</th:block>
-
-<footer class="text-muted py-3 mt-4 border-top" th:fragment="footer">
-    <div class="container text-center">
-        <small>ARMS &copy; 2025 University of Virginia</small>
-    </div>
-</footer>
+<!-- Sidebar overlay for mobile -->
+<div id="sidebarOverlay" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.4);z-index:1035;" onclick="closeSidebar()"></div>
 
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
 <script th:src="@{/js/main.js}"></script>
+<script>
+/* Mobile sidebar toggle */
+document.addEventListener('DOMContentLoaded', function () {
+    var toggle = document.getElementById('sidebarToggle');
+    var sidebar = document.getElementById('sidebar');
+    var overlay = document.getElementById('sidebarOverlay');
+    if (toggle) {
+        toggle.addEventListener('click', function () {
+            sidebar.classList.toggle('open');
+            overlay.style.display = overlay.style.display === 'none' ? 'block' : 'none';
+        });
+    }
+});
+function closeSidebar() {
+    document.getElementById('sidebar').classList.remove('open');
+    document.getElementById('sidebarOverlay').style.display = 'none';
+}
+</script>
 </body>
 </html>

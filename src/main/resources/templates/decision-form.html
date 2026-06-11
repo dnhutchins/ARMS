@@ -5,35 +5,54 @@
     <title>Decision — ARMS</title>
 </head>
 <body>
-<main>
-    <h1>Record Decision</h1>
+<main th:with="currentPage='attest-detail'">
+    <div class="arms-breadcrumb">
+        <a th:href="@{/campaigns}">Campaigns</a>
+        <span class="arms-breadcrumb-sep">/</span>
+        <span class="arms-breadcrumb-current">Record Decision</span>
+    </div>
 
-    <form th:action="@{/campaigns/scope-items/{id}/record-decision(id=${decisionForm.scopeItemId})}"
-          th:object="${decisionForm}" method="post">
-        <input type="hidden" th:field="*{scopeItemId}"/>
-        <input type="hidden" th:field="*{channel}"/>
-        <input type="hidden" th:field="*{idempotencyKey}"/>
+    <div class="page-header">
+        <h1>Record Decision</h1>
+    </div>
 
-        <div class="mb-3">
-            <label class="form-label" for="decision">Decision *</label>
-            <select class="form-select" id="decision" name="decision" required>
-                <option value="">-- Select --</option>
-                <option value="APPROVE">Approve</option>
-                <option value="REVOKE">Revoke</option>
-                <option value="REMOVE">Remove</option>
-                <option value="DEFER">Defer</option>
-                <option value="ABSTAIN">Abstain</option>
-            </select>
+    <div class="arms-card" style="max-width:600px;">
+        <div class="arms-card-header">
+            <h3 class="arms-card-title"><i class="bi bi-pen"></i> Decision Form</h3>
         </div>
+        <div class="arms-card-body">
+            <form th:action="@{/campaigns/scope-items/{id}/record-decision(id=${decisionForm.scopeItemId})}"
+                  th:object="${decisionForm}" method="post">
+                <input type="hidden" th:field="*{scopeItemId}"/>
+                <input type="hidden" th:field="*{channel}"/>
+                <input type="hidden" th:field="*{idempotencyKey}"/>
 
-        <div class="mb-3">
-            <label class="form-label" for="comment">Comment</label>
-            <textarea class="form-control" id="comment" name="comment" rows="3"></textarea>
+                <div class="mb-3">
+                    <label class="form-label" for="decision">Decision *</label>
+                    <select class="form-select" id="decision" name="decision" required>
+                        <option value="">— Select —</option>
+                        <option value="APPROVE">Approve</option>
+                        <option value="REVOKE">Revoke</option>
+                        <option value="REMOVE">Remove</option>
+                        <option value="DEFER">Defer</option>
+                        <option value="ABSTAIN">Abstain</option>
+                    </select>
+                </div>
+
+                <div class="mb-4">
+                    <label class="form-label" for="comment">Comment</label>
+                    <textarea class="form-control" id="comment" name="comment" rows="3"></textarea>
+                </div>
+
+                <div class="d-flex gap-2">
+                    <button class="btn-arms btn-arms-orange" type="submit">
+                        <i class="bi bi-check-lg"></i> Submit Decision
+                    </button>
+                    <a class="btn-arms btn-arms-outline" th:href="@{/campaigns}">Cancel</a>
+                </div>
+            </form>
         </div>
-
-        <button class="btn btn-primary" type="submit">Submit Decision</button>
-        <a class="btn btn-secondary" th:href="@{/campaigns}">Cancel</a>
-    </form>
+    </div>
 </main>
 </body>
 </html>

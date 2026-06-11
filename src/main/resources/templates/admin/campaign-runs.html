@@ -5,58 +5,66 @@
     <title>Campaign Runs — ARMS</title>
 </head>
 <body>
-<main>
-    <a th:href="@{/admin/campaigns}" class="btn btn-secondary mb-3">
-        <i class="bi bi-arrow-left"></i> Back to Campaigns
-    </a>
-
-    <div class="d-flex justify-content-between align-items-center mb-3">
-        <h1 class="mb-0" th:text="${campaign.name}">Campaign Name</h1>
-        <span class="badge"
-              th:classappend="${campaign.active} ? 'bg-success' : 'bg-danger'"
-              th:text="${campaign.active} ? 'Active' : 'Inactive'">Active</span>
+<main th:with="currentPage='admin-campaign-runs'">
+    <div class="arms-breadcrumb">
+        <a th:href="@{/admin/campaigns}">Campaign Mgmt</a>
+        <span class="arms-breadcrumb-sep">/</span>
+        <span class="arms-breadcrumb-current" th:text="${campaign.name}">Campaign</span>
     </div>
 
-    <div class="card">
-        <div class="card-body">
-            <h5 class="card-title mb-3">Run History</h5>
-            <div class="table-responsive" th:if="${runs != null and !runs.isEmpty()}">
-                <table class="table table-hover">
-                    <thead>
-                        <tr>
-                            <th>Run #</th>
-                            <th>Status</th>
-                            <th>Started</th>
-                            <th>Ended</th>
-                            <th>Items</th>
-                            <th>Decided</th>
-                            <th>Actions</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        <tr th:each="run : ${runs}">
-                            <td th:text="${run.runNumber}">1</td>
-                            <td>
-                                <span class="badge"
-                                      th:classappend="${run.state.equals('ACTIVE')} ? 'bg-info' : 'bg-warning'"
-                                      th:text="${run.state}">STATUS</span>
-                            </td>
-                            <td th:if="${run.startedAt != null}" th:text="${#temporals.format(run.startedAt, 'yyyy-MM-dd HH:mm')}">—</td>
-                            <td th:if="${run.startedAt == null}" class="text-muted">Not started</td>
-                            <td th:if="${run.endedAt != null}" th:text="${#temporals.format(run.endedAt, 'yyyy-MM-dd HH:mm')}">—</td>
-                            <td th:if="${run.endedAt == null}" class="text-muted">—</td>
-                            <td th:text="${run.totalItems}">0</td>
-                            <td th:text="${run.decidedItems}">0</td>
-                            <td>
-                                <a th:href="@{/admin/runs/{id}/report(id=${run.id})}" class="btn btn-sm btn-outline-primary">Report</a>
-                            </td>
-                        </tr>
-                    </tbody>
-                </table>
+    <div class="page-header">
+        <div class="d-flex justify-content-between align-items-start">
+            <div>
+                <h1 th:text="${campaign.name}">Campaign Name</h1>
+                <p class="page-header-text">All runs for this campaign</p>
             </div>
-            <p th:if="${runs == null or runs.isEmpty()}" class="text-muted text-center py-3">
-                No runs yet.
-            </p>
+            <a class="btn-arms btn-arms-orange" th:href="@{/campaigns/{id}/start-run(id=${campaign.id})}">
+                <i class="bi bi-play-circle"></i> Start Run
+            </a>
+        </div>
+    </div>
+
+    <div class="arms-card">
+        <div class="table-responsive" th:if="${runs != null and !runs.isEmpty()}">
+            <table class="arms-table">
+                <thead>
+                    <tr>
+                        <th>Run #</th>
+                        <th>Status</th>
+                        <th>Started</th>
+                        <th>Ended</th>
+                        <th class="text-center">Items</th>
+                        <th class="text-center">Decided</th>
+                        <th style="width:100px;">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr th:each="run : ${runs}">
+                        <td><span class="badge-arms badge-arms-info" th:text="'#' + ${run.runNumber}">#1</span></td>
+                        <td>
+                            <span class="badge-arms"
+                                  th:classappend="${run.state.equals('ACTIVE')} ? 'badge-arms-active' : 'badge-arms-pending'"
+                                  th:text="${run.state}">STATUS</span>
+                        </td>
+                        <td th:if="${run.startedAt != null}" th:text="${#temporals.format(run.startedAt, 'MMM dd, yyyy HH:mm')}">—</td>
+                        <td th:if="${run.startedAt == null}" class="text-muted">Not started</td>
+                        <td th:if="${run.endedAt != null}" th:text="${#temporals.format(run.endedAt, 'MMM dd, yyyy HH:mm')}">—</td>
+                        <td th:if="${run.endedAt == null}" class="text-muted">—</td>
+                        <td class="text-center" th:text="${run.totalItems}">0</td>
+                        <td class="text-center" th:text="${run.decidedItems}">0</td>
+                        <td>
+                            <a class="btn-arms btn-arms-outline btn-sm"
+                               th:href="@{/admin/runs/{id}/report(id=${run.id})}">
+                                <i class="bi bi-file-earmark-text"></i> Report
+                            </a>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+        <div th:if="${runs == null or runs.isEmpty()}" class="empty-state">
+            <i class="bi bi-inbox"></i>
+            <p>No runs yet.</p>
         </div>
     </div>
 </main>
