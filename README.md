@@ -1,26 +1,27 @@
-# ARMS — Attestation & Risk Management System
+# ARMS — Attestation & Recertification Management System
 
-University of Virginia — Attestation & Risk Management System
+University of Virginia — Attestation & Recertification Management System
 
-ARMS is a Java 21 Spring Boot 3.3 REST API with MVC that manages attestation campaigns across identity connectors.
+ARMS is a Java 17 Spring Boot 3.2 application that manages attestation campaigns across identity connectors.
 It automates the workflow of creating campaign runs, assigning certifiers, collecting decisions, and producing audit trails.
 
 ## Tech Stack
 
-- **Java 21** with **Spring Boot 3.3** (MVC + REST)
-- **Spring Data JPA** with **PostgreSQL**
-- **Spring Security** with JWT authentication
+- **Java 17** (LTS) with **Spring Boot 3.2.x** (MVC + REST)
+- **Spring Data JPA** with **PostgreSQL 16**
+- **Spring Security** with form-login (web UI) + JWT/OAuth2 (API)
 - **Thymeleaf** for HTML templates
 - **Lombok** to reduce boilerplate
-- **Docker / Docker Compose** for containerization
+- **Docker / Docker Swarm** for containerized deployment
 - **Maven** for build management
 
 ## Prerequisites
 
-- Java 21 (Eclipse Temurin recommended)
+- Java 17 (Eclipse Temurin recommended)
 - Maven 3.9+
-- PostgreSQL 15+
-- Docker & Docker Compose (for containerized deployment)
+- PostgreSQL 16
+- Docker & Docker Compose (for local dev)
+- Docker Swarm (for production deployment)
 
 ## Quick Start
 
@@ -57,10 +58,18 @@ export DB_PASSWORD=arms
 
 ## Docker Swarm Deployment
 
+> **IMPORTANT:** Always use `redeploy_with_grace.sh` for Swarm deploys. Never run `docker stack deploy` directly after `docker build` — the old container may still be holding ports or DB connections, causing a 500 on startup.
+
 ```bash
-# Build and push image
+# Build and deploy (handles cleanup automatically)
+./redeploy_with_grace.sh
+
+# Manual equivalent (if script is unavailable):
 docker build -t arms:latest .
-docker swarm init
+docker stack rm arms
+sleep 25
+docker volume rm arms_postgres_data arms_redis_data
+sleep 10
 docker stack deploy -c docker-compose-swarm.yml arms
 
 # Scale

@@ -5,13 +5,13 @@ import edu.virginia.arms.entity.*;
 import edu.virginia.arms.exception.ResourceNotFoundException;
 import edu.virginia.arms.repository.CampaignRunRepository;
 import edu.virginia.arms.repository.ScopeItemRepository;
-import edu.virginia.arms.security.ArmAuthenticationToken;
 import edu.virginia.arms.service.DecisionService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.*;
@@ -41,9 +41,9 @@ public class CertifierController {
     public String listPendingItems(
             @PageableDefault(size = 25) Pageable pageable,
             Model model,
-            ArmAuthenticationToken principal) {
+            Authentication principal) {
 
-        String certifierId = principal.getEppn();
+        String certifierId = principal.getName();
         Page<ScopeItem> items = scopeItemRepository.findByCertifierAndPending(certifierId, pageable);
 
         model.addAttribute("items", items);
@@ -60,7 +60,7 @@ public class CertifierController {
     public String viewScopeItem(
             @PathVariable UUID scopeItemId,
             Model model,
-            ArmAuthenticationToken principal) {
+            Authentication principal) {
 
         ScopeItem item = scopeItemRepository.findByIdAndDeletedAtIsNull(scopeItemId)
                 .orElseThrow(() -> new ResourceNotFoundException("ScopeItem", scopeItemId.toString()));
@@ -72,7 +72,7 @@ public class CertifierController {
 
         model.addAttribute("item", item);
         model.addAttribute("decision", latestDecision);
-        model.addAttribute("certifierId", principal.getEppn());
+        model.addAttribute("certifierId", principal.getName());
         model.addAttribute("pageTitle", "Attest: " + item.getSubjectLabel());
         return "attest/detail";
     }
@@ -87,12 +87,12 @@ public class CertifierController {
             @RequestParam String decision,
             @RequestParam(required = false) String comment,
             RedirectAttributes redirectAttributes,
-            ArmAuthenticationToken principal) {
+            Authentication principal) {
 
         DecisionRequest request = new DecisionRequest();
         request.setScopeItemId(scopeItemId);
         request.setDecision(decision);
-        request.setCertifierId(principal.getEppn());
+        request.setCertifierId(principal.getName());
         request.setChannel("web");
         request.setComment(comment);
         request.setIdempotencyKey(UUID.randomUUID().toString());

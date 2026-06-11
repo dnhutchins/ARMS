@@ -4,8 +4,8 @@ import edu.virginia.arms.entity.Campaign;
 import edu.virginia.arms.entity.ScopeItem;
 import edu.virginia.arms.repository.CampaignRepository;
 import edu.virginia.arms.repository.ScopeItemRepository;
-import edu.virginia.arms.security.ArmAuthenticationToken;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -35,13 +35,13 @@ public class InterceptController {
     public String interceptScreen(
             @PathVariable UUID campaignId,
             Model model,
-            ArmAuthenticationToken principal) {
+            Authentication principal) {
 
         Campaign campaign = campaignRepository.findById(campaignId)
                 .orElseThrow(() -> new RuntimeException("Campaign not found: " + campaignId));
 
         // Find pending items for this user in this campaign
-        String eppn = principal.getEppn();
+        String eppn = principal.getName();
         List<ScopeItem> pendingItems = scopeItemRepository.findPendingForUser(eppn);
 
         model.addAttribute("campaign", campaign);

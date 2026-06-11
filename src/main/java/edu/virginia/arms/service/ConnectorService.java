@@ -10,6 +10,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import edu.virginia.arms.dto.request.ConnectorCreateRequest;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -23,6 +25,7 @@ import java.util.stream.Collectors;
 public class ConnectorService {
 
     private final ConnectorRepository connectorRepository;
+    private final ObjectMapper objectMapper;
 
     @Transactional
     public Connector createConnector(Connector connector) {
@@ -45,8 +48,8 @@ public class ConnectorService {
         connector.setType(request.getType());
         connector.setBaseUrl(request.getBaseUrl());
         connector.setAuthMethod(request.getAuthMethod() != null ? request.getAuthMethod() : "bearer");
-        connector.setCredentials(request.getCredentials());
-        connector.setConfig(request.getConfig());
+        connector.setCredentials(normalizeJsonMap(request.getCredentials()));
+        connector.setConfig(normalizeJsonMap(request.getConfig()));
         connector.setDescription(request.getDescription());
         connector.setStatus(Connector.Status.valueOf(request.getStatus() != null ? request.getStatus() : "ACTIVE"));
         return createConnector(connector);
@@ -65,10 +68,10 @@ public class ConnectorService {
             connector.setAuthMethod(request.getAuthMethod());
         }
         if (request.getCredentials() != null) {
-            connector.setCredentials(request.getCredentials());
+            connector.setCredentials(normalizeJsonMap(request.getCredentials()));
         }
         if (request.getConfig() != null) {
-            connector.setConfig(request.getConfig());
+            connector.setConfig(normalizeJsonMap(request.getConfig()));
         }
         connector.setDescription(request.getDescription());
         if (request.getStatus() != null) {
@@ -170,6 +173,43 @@ public class ConnectorService {
     private String getString(Map<String, Object> map, String key, String defaultValue) {
         Object val = map.get(key);
         return val != null ? val.toString() : defaultValue;
+    }
+
+    /**
+     * Normalize credentials/config into a Map<String, Object>.
+     * Accepts either a Map (REST API, deserialized by Jackson) or a String
+     * (web form textarea with JSON content) and returns a Map.
+     * Returns an empty map for null/blank input.
+     */
+    private Map<String, Object> normalizeJsonMap(Object value) {
+        if (value == null) {
+            return new HashMap<>();
+        }
+        if (value instanceof Map<?, ?> map) {
+            // REST API: Jackson already deserialized the JSON object into a Map
+            @SuppressWarnings("unchecked")
+            Map<String, Object> typed = (Map<String, Object>) map;
+            return typed;
+        }
+        if (value instanceof String str) {
+            // Web form: textarea submitted as a JSON string
+            if (str.isBlank()) {
+                return new HashMap<>();
+            }
+            try {
+                return objectMapper.readValue(str, new TypeReference<Map<String, Object>>() {});
+            } catch (Exception e) {
+                log.warn("Failed to parse JSON map from string: {}", e.getMessage());
+                return new HashMap<>();
+            }
+        }
+        // Fallback: try to parse as JSON string anyway
+        try {
+            return objectMapper.readValue(value.toString(), new TypeReference<Map<String, Object>>() {});
+        } catch (Exception e) {
+            log.warn("Failed to parse JSON map (type: {}): {}", value.getClass().getName(), e.getMessage());
+            return new HashMap<>();
+        }
     }
 
     /**

@@ -37,17 +37,7 @@ public class ConnectorController {
     @PreAuthorize("hasRole('ADMIN')")
     @PostMapping
     public ResponseEntity<Connector> createConnector(@Valid @RequestBody ConnectorCreateRequest request) {
-        Connector connector = Connector.builder()
-                .name(request.getName())
-                .type(request.getType())
-                .baseUrl(request.getBaseUrl())
-                .authMethod(request.getAuthMethod())
-                .credentials(request.getCredentials())
-                .config(request.getConfig())
-                .description(request.getDescription())
-                .active(true)
-                .build();
-        connector = connectorService.createConnector(connector);
+        Connector connector = connectorService.registerConnector(request);
         return ResponseEntity.status(HttpStatus.CREATED).body(connector);
     }
 

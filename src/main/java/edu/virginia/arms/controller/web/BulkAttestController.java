@@ -4,14 +4,13 @@ import edu.virginia.arms.dto.request.BulkAttestRequest;
 import edu.virginia.arms.dto.request.DecisionRequest;
 import edu.virginia.arms.entity.CampaignRun;
 import edu.virginia.arms.entity.ScopeItem;
-import edu.virginia.arms.entity.enums.CampaignRunState;
 import edu.virginia.arms.repository.CampaignRunRepository;
 import edu.virginia.arms.repository.ScopeItemRepository;
-import edu.virginia.arms.security.ArmAuthenticationToken;
 import edu.virginia.arms.service.DecisionService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Pageable;
+import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -41,12 +40,12 @@ public class BulkAttestController {
      * GET /attest/bulk
      */
     @GetMapping("/bulk")
-    public String showBulkForm(Model model, ArmAuthenticationToken principal) {
-        String eppn = principal.getEppn();
+    public String showBulkForm(Model model, Authentication principal) {
+        String eppn = principal.getName();
 
         // Get all active runs with pending items for this user
         List<CampaignRun> runs = campaignRunRepository.findByStateAndDeletedAtIsNull(
-                CampaignRunState.ACTIVE.name(), Pageable.unpaged()).getContent();
+                "active", Pageable.unpaged()).getContent();
 
         model.addAttribute("bulkRequest", new BulkAttestRequest());
         model.addAttribute("runs", runs);
@@ -63,14 +62,14 @@ public class BulkAttestController {
                                     @RequestParam String decision,
                                     @RequestParam(required = false) String comment,
                                     RedirectAttributes redirectAttributes,
-                                    ArmAuthenticationToken principal) {
+                                    Authentication principal) {
         int successCount = 0;
         for (String idStr : itemIds) {
             try {
                 UUID id = UUID.fromString(idStr);
                 DecisionRequest request = new DecisionRequest();
                 request.setDecision(decision);
-                request.setCertifierId(principal.getEppn());
+                request.setCertifierId(principal.getName());
                 request.setChannel("web");
                 request.setComment(comment);
                 request.setIdempotencyKey(UUID.randomUUID().toString());

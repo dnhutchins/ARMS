@@ -10,6 +10,15 @@
 
     <form th:action="${action != null ? action : '/connectors'}" th:object="${connector}" method="post">
         <input type="hidden" th:if="${connector.id != null}" name="id" th:value="${connector.id}"/>
+        <input type="hidden" th:if="${method != null}" name="_method" th:value="${method}"/>
+
+        <div th:if="${message}" class="alert alert-success" th:text="${message}"></div>
+        <div th:if="${error}" class="alert alert-danger" th:text="${error}"></div>
+        <div th:if="${#fields.hasErrors()}" class="alert alert-danger">
+            <ul class="mb-0">
+                <li th:each="err : ${#fields.errors()}" th:text="${err}"></li>
+            </ul>
+        </div>
 
         <div class="mb-3">
             <label class="form-label" for="name">Name *</label>
@@ -27,6 +36,7 @@
                     <option value="LDAP">LDAP</option>
                     <option value="CUSTOM">Custom</option>
                 </select>
+                <div class="text-danger" th:if="${#fields.hasErrors('type')}" th:errors="*{type}"></div>
             </div>
             <div class="col-md-6 mb-3">
                 <label class="form-label" for="authMethod">Auth Method</label>
@@ -40,8 +50,10 @@
         </div>
 
         <div class="mb-3">
-            <label class="form-label" for="baseUrl">Base URL</label>
-            <input class="form-control" id="baseUrl" th:field="*{baseUrl}" placeholder="https://api.example.com"/>
+            <label class="form-label" for="baseUrl">Base URL *</label>
+            <input class="form-control" id="baseUrl" th:field="*{baseUrl}" required
+                   placeholder="https://api.example.com"/>
+            <div class="text-danger" th:if="${#fields.hasErrors('baseUrl')}" th:errors="*{baseUrl}"></div>
         </div>
 
         <div class="mb-3">

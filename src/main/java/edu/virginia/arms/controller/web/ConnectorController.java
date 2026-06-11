@@ -5,8 +5,11 @@ import edu.virginia.arms.entity.Connector;
 import edu.virginia.arms.exception.ResourceNotFoundException;
 import edu.virginia.arms.repository.ConnectorRepository;
 import edu.virginia.arms.service.ConnectorService;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -14,12 +17,14 @@ import org.springframework.validation.BindingResult;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
+import java.util.Map;
 import java.util.UUID;
 
 /**
  * Web-facing Thymeleaf controllers for connector management.
  * Provides the connector CRUD pages under /connectors.
  */
+@Slf4j
 @Controller("webConnectorController")
 @RequestMapping("/connectors")
 @RequiredArgsConstructor
@@ -27,6 +32,7 @@ public class ConnectorController {
 
     private final ConnectorService connectorService;
     private final ConnectorRepository connectorRepository;
+    private final ObjectMapper objectMapper;
 
     /**
      * List all active connectors.
@@ -84,7 +90,19 @@ public class ConnectorController {
     public String editConnectorForm(@PathVariable UUID id, Model model) {
         Connector connector = connectorRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Connector", id.toString()));
-        model.addAttribute("connector", connector);
+        ConnectorCreateRequest request = new ConnectorCreateRequest();
+        request.setId(connector.getId());
+        request.setName(connector.getName());
+        request.setType(connector.getType());
+        request.setBaseUrl(connector.getBaseUrl());
+        request.setAuthMethod(connector.getAuthMethod());
+        request.setCredentials(serializeMap(connector.getCredentials()));
+        request.setConfig(serializeMap(connector.getConfig()));
+        request.setDescription(connector.getDescription());
+        request.setStatus(connector.getStatus().name());
+        model.addAttribute("connector", request);
+        model.addAttribute("action", "/connectors/" + id);
+        model.addAttribute("method", "put");
         model.addAttribute("pageTitle", "Edit Connector: " + connector.getName());
         return "connector-form";
     }
@@ -111,6 +129,18 @@ public class ConnectorController {
         } catch (Exception e) {
             redirectAttributes.addFlashAttribute("error", e.getMessage());
             return "redirect:/connectors/" + id;
+        }
+    }
+
+    private String serializeMap(Map<String, Object> map) {
+        if (map == null || map.isEmpty()) {
+            return "{}";
+        }
+        try {
+            return objectMapper.writeValueAsString(map);
+        } catch (JsonProcessingException e) {
+            log.error("Failed to serialize map: {}", e.getMessage());
+            return "{}";
         }
     }
 

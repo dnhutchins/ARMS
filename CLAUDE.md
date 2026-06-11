@@ -162,14 +162,14 @@ The SARM architecture defines four primary interactions:
 ### Building and running
 
 ```bash
-# Build with Maven
+# Build with Maven (local dev only — swarm builds inside Docker)
 mvn clean package
 
-# Run with Maven
+# Run with Maven (local dev only)
 mvn spring-boot:run
 
 # Build Docker image
-docker build -t arms-poc .
+docker build -t arms:latest .
 ```
 
 ### Running tests
@@ -188,7 +188,25 @@ mvn test -Dtest=*IntegrationTest
 mvn spring-boot:test-run
 ```
 
-### Docker development
+### Docker Swarm Deployment (PRODUCTION)
+
+> **CRITICAL:** Always use `redeploy_with_grace.sh` for Swarm deployments. Never run `docker stack deploy` directly after `docker build` — the old container may still be holding ports or DB connections, causing a 500 on startup.
+
+```bash
+# The correct way to build and redeploy to Swarm:
+./redeploy_with_grace.sh
+# This: builds image → removes stack → waits for cleanup → removes volumes → deploys fresh
+
+# Manual equivalent (if script is unavailable):
+docker build -t arms:latest .
+docker stack rm arms
+sleep 25
+docker volume rm arms_postgres_data arms_redis_data
+sleep 10
+docker stack deploy -c docker-compose-swarm.yml arms
+```
+
+### Docker Compose (local dev only)
 
 ```bash
 # Start the full stack (PostgreSQL + app)
@@ -200,30 +218,32 @@ docker-compose up -d
 
 ## Current Status & Deployment Readiness
 
-> Last updated: 2026-06-10. This section documents the current state so future sessions don't need to re-explore.
+> Last updated: 2026-06-11. This section documents the current state so future sessions don't need to re-explore.
 
 ### Implementation Summary
 
 | Area | Status | Details |
 |------|--------|---------|
-| **Java sources** | 62+ files, compiles clean | All 7 entities, 8 repos, 7 services, 9 controllers |
-| **Thymeleaf templates** | 27 templates | All documented UI routes covered |
+| **Java sources** | 66 files, compiles clean | All 7 entities, 8 repos, 7 services, 9 controllers |
+| **Thymeleaf templates** | 23 templates | All documented UI routes covered |
 | **Dockerfile** | Production-ready | Multi-stage build, JRE runtime, non-root user, HEALTHCHECK, `*.jar` glob |
 | **docker-compose.yml** | Local dev ready | PostgreSQL + app, healthcheck, depends_on |
 | **docker-compose-swarm.yml** | Ready | Secrets, configs, rolling updates, 3 replicas, overlay network, DB_PORT/DB_NAME |
 | **startup.sh** | Ready | Bridges Swarm file-secrets to env vars, includes JVM container flags |
+| **redeploy_with_grace.sh** | **REQUIRED** | Use for ALL Swarm deploys — handles stack removal + volume cleanup |
 | **Flyway migrations** | Fixed | Single `V1__Create_base_tables.sql` matching JPA entities |
 | **Entity mappings** | Fixed | Decision, CommunicationLog, RemediationDispatch extend BaseEntity |
 | **Tests** | Zero | `src/test/java/` is empty. Dependencies declared in pom.xml |
 | **Logging** | Plain-text | Should be JSON per CLAUDE.md spec |
 
-### Blockers — RESOLVED (2026-06-10)
+### Blockers — RESOLVED
 
 1. ~~**Two Flyway migrations both named `V1__`**~~ — Consolidated into single `V1__Create_base_tables.sql`, deleted `V1__initial_schema.sql`. Schema includes ENUM types, triggers, sequences, FK constraints, unique indexes matching JPA entities.
 2. ~~**Entity-schema mismatch**~~ — `Decision`, `CommunicationLog`, `RemediationDispatch` now extend `BaseEntity`. `AuditLog` kept standalone (append-only, no soft-delete). Column mappings aligned (e.g., `Decision.campaignId` changed from `String` to `UUID`).
 3. ~~**No JVM container flags in startup.sh**~~ — Added `-XX:+UseContainerSupport -XX:MaxRAMPercentage=75.0` so JVM respects 512MB Swarm memory limit.
 4. ~~**Hardcoded JAR version in Dockerfile**~~ — Changed to `COPY --from=build /app/target/*.jar app.jar`.
 5. ~~**No `DB_PORT` in swarm compose**~~ — Added `DB_PORT=5432` and `DB_NAME=arms` to ARMS service env vars.
+6. ~~**Web controllers use `ArmAuthenticationToken` — causes 500 on form-login pages**~~ — All web controllers (`BulkAttestController`, `CertifierController`, `InterceptController`) declared `ArmAuthenticationToken principal` as a method parameter, but the web UI uses form login which produces `UsernamePasswordAuthenticationToken` with a `UserDetails` principal. Fixed by changing all three controllers to use `Authentication principal` and `principal.getName()` instead of `principal.getEppn()`. See **Auth Principal Pattern** below.
 
 ### Known Stubs / Incomplete Logic
 
@@ -273,9 +293,41 @@ docker build -t arms:latest .
 docker-compose up -d
 
 # Swarm deploy (requires `docker swarm init` first)
-# 1. Update secrets/ files with real credentials (see Known Code Quality Issues)
-# 2. docker stack deploy -c docker-compose-swarm.yml arms
+# ALWAYS use the redeploy script — never raw docker stack deploy after docker build:
+./redeploy_with_grace.sh
+# Manual equivalent:
+# docker stack rm arms && sleep 25 && docker volume rm arms_postgres_data arms_redis_data && sleep 10
+# docker stack deploy -c docker-compose-swarm.yml arms
 ```
+
+## Auth Principal Pattern (CRITICAL)
+
+The app has **two** Spring Security filter chains with **different** principal types:
+
+| Chain | URL Pattern | Auth Method | Principal Type |
+|-------|-------------|-------------|----------------|
+| Order 1 (API) | `/arms/api/v1/**`, `/sarm/v1/**` | JWT Bearer (OAuth2 resource server) | `JwtAuthenticationToken` (via `ArmAuthenticationConverter`) |
+| Order 2 (Web UI) | `/**` (catch-all) | Form login | `UsernamePasswordAuthenticationToken` with `UserDetails` principal |
+
+**Rule: Web UI controllers MUST use `Authentication` (Spring Security's interface), NOT `ArmAuthenticationToken`.**
+
+```java
+// WRONG — causes 500 on form-login pages:
+@GetMapping("/bulk")
+public String showBulkForm(Model model, ArmAuthenticationToken principal) {
+    String eppn = principal.getEppn();  // ClassCastException / IllegalStateException
+}
+
+// CORRECT — works for both form-login and JWT chains:
+@GetMapping("/bulk")
+public String showBulkForm(Model model, Authentication principal) {
+    String eppn = principal.getName();  // Returns username from UserDetails
+}
+```
+
+`Authentication.getName()` returns the authenticated username regardless of which chain produced the token. This is the pattern used by all web controllers (`BulkAttestController`, `CertifierController`, `InterceptController`).
+
+**Never inject `ArmAuthenticationToken` into a web controller method parameter.** It only exists for the JWT-based API chain and cannot be resolved by Spring's argument resolver for form-login requests.
 
 ## SARM Specification References
 
