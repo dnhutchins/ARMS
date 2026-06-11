@@ -27,6 +27,11 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     long countByDeletedAtIsNull();
 
     /**
+     * Find all active (non-deleted) users with pagination support.
+     */
+    org.springframework.data.domain.Page<User> findAllByDeletedAtIsNull(org.springframework.data.domain.Pageable pageable);
+
+    /**
      * Find active users whose username or display name contains the search term,
      * ordered by display name then username. Supports pagination.
      */

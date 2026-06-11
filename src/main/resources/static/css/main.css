@@ -139,8 +139,8 @@ h4, .h4 { font-size: 1.0625rem; }
 
 /* Better Block V using SVG inline */
 .block-v-svg {
-    width: 36px;
-    height: 36px;
+    width: 80px;
+    height: 80px;
     flex-shrink: 0;
 }
 
@@ -786,8 +786,8 @@ h4, .h4 { font-size: 1.0625rem; }
 }
 
 .login-brand-icon {
-    width: 48px;
-    height: 48px;
+    width: 100px;
+    height: 100px;
     margin: 0 auto 0.75rem;
 }
 

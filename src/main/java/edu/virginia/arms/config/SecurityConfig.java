@@ -18,12 +18,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.context.annotation.Profile;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpMethod;
-import org.springframework.security.core.userdetails.User;
-import org.springframework.security.core.userdetails.UserDetailsService;
-import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
@@ -32,7 +28,6 @@ import org.springframework.security.config.annotation.web.configurers.AbstractHt
 import org.springframework.web.filter.HiddenHttpMethodFilter;
 import org.springframework.security.config.annotation.web.configurers.HeadersConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.web.SecurityFilterChain;
@@ -247,7 +242,7 @@ public class SecurityConfig {
                 .requestMatchers("/actuator/info").permitAll()
 
                 // Login/logout pages — always public
-                .requestMatchers("/login", "/css/**", "/js/**", "/images/**").permitAll()
+                .requestMatchers("/login", "/css/**", "/js/**", "/images/**", "/img/**").permitAll()
 
                 // Intercept Check API — can be called by trusted IdPs
                 // In production, restrict to specific client IPs or require mTLS
@@ -301,46 +296,6 @@ public class SecurityConfig {
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/**", config);
         return source;
-    }
-
-    /**
-     * In-memory user store for development. Only active in the 'dev' profile.
-     * Creates a default admin user with all roles and a certifier user for local testing.
-     */
-    @Bean
-    @Profile("dev")
-    public UserDetailsService devUserDetailsService(PasswordEncoder encoder) {
-        return username -> {
-            if ("admin".equals(username)) {
-                return User.builder()
-                    .username("admin")
-                    .password(encoder.encode("admin"))
-                    .roles("ADMIN", "CAMPAIGN_MANAGER", "AUDITOR", "CERTIFIER")
-                    .build();
-            }
-            if ("certifier".equals(username)) {
-                return User.builder()
-                    .username("certifier")
-                    .password(encoder.encode("certifier"))
-                    .roles("CERTIFIER")
-                    .build();
-            }
-            throw new UsernameNotFoundException("Unknown user: " + username);
-        };
-    }
-
-    /**
-     * No-op password encoder for dev mode — passwords are stored in plain text.
-     * In production, use BCryptPasswordEncoder.
-     */
-    @Bean
-    @Profile("dev")
-    public PasswordEncoder devPasswordEncoder() {
-        // Suppress deprecation warning — NoOpPasswordEncoder is deprecated in Spring Security 6
-        // but appropriate for dev-only use where passwords are not sensitive
-        @SuppressWarnings("deprecation")
-        PasswordEncoder encoder = org.springframework.security.crypto.password.NoOpPasswordEncoder.getInstance();
-        return encoder;
     }
 
     /**

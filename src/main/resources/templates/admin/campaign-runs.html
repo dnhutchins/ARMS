@@ -40,11 +40,11 @@
                 </thead>
                 <tbody>
                     <tr th:each="run : ${runs}">
-                        <td><span class="badge-arms badge-arms-info" th:text="'#' + ${run.runNumber}">#1</span></td>
+                        <td><span class="badge-arms badge-arms-info" th:text="'#' + run.runNumber">#1</span></td>
                         <td>
                             <span class="badge-arms"
-                                  th:classappend="${run.state.equals('ACTIVE')} ? 'badge-arms-active' : 'badge-arms-pending'"
-                                  th:text="${run.state}">STATUS</span>
+                                  th:classappend="${run.state.equals('active')} ? 'badge-arms-active' : 'badge-arms-pending'"
+                                  th:text="${run.state}">active</span>
                         </td>
                         <td th:if="${run.startedAt != null}" th:text="${#temporals.format(run.startedAt, 'MMM dd, yyyy HH:mm')}">—</td>
                         <td th:if="${run.startedAt == null}" class="text-muted">Not started</td>

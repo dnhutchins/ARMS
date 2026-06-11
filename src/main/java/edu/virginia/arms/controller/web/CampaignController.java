@@ -280,6 +280,42 @@ public class CampaignController {
     }
 
     /**
+     * Show close run confirmation page.
+     * GET /campaigns/{id}/runs/{runId}/close
+     */
+    @GetMapping("/{id}/runs/{runId}/close")
+    @PreAuthorize("hasRole('ADMIN') or hasRole('CAMPAIGN_MANAGER')")
+    public String showCloseRun(@PathVariable UUID id,
+                                @PathVariable UUID runId,
+                                Model model) {
+        CampaignRun run = campaignRunRepository.findById(runId)
+                .orElseThrow(() -> new ResourceNotFoundException("CampaignRun", runId.toString()));
+        model.addAttribute("run", run);
+        model.addAttribute("campaignId", id);
+        model.addAttribute("pageTitle", "Close Run #" + run.getRunNumber());
+        return "close-run";
+    }
+
+    /**
+     * Close a campaign run.
+     * POST /campaigns/{id}/runs/{runId}/close
+     */
+    @PostMapping("/{id}/runs/{runId}/close")
+    @PreAuthorize("hasRole('ADMIN') or hasRole('CAMPAIGN_MANAGER')")
+    public String closeRun(@PathVariable UUID id,
+                            @PathVariable UUID runId,
+                            RedirectAttributes redirectAttributes) {
+        try {
+            campaignService.closeRun(runId);
+            redirectAttributes.addFlashAttribute("message", "Run closed.");
+            return "redirect:/campaigns/" + id;
+        } catch (Exception e) {
+            redirectAttributes.addFlashAttribute("error", e.getMessage());
+            return "redirect:/campaigns/" + id + "/runs/" + runId;
+        }
+    }
+
+    /**
      * Record a decision on a scope item via POST form.
      * POST /scope-items/{id}/record-decision
      */

@@ -24,16 +24,6 @@
             <!-- Flash messages -->
             <div th:if="${message}" class="alert-arms alert-arms-success mb-3" th:text="${message}"></div>
             <div th:if="${error}" class="alert-arms alert-arms-danger mb-3" th:text="${error}"></div>
-            <div th:if="${#fields.hasErrors('username') or #fields.hasErrors('displayName') or #fields.hasErrors('email') or #fields.hasErrors('password') or #fields.hasErrors('roles')}" class="alert-arms alert-arms-danger mb-3">
-                <ul class="mb-0" style="padding-left:1.25rem;">
-                    <li th:each="err : ${#fields.errors('username')}" th:text="${err}"></li>
-                    <li th:each="err : ${#fields.errors('displayName')}" th:text="${err}"></li>
-                    <li th:each="err : ${#fields.errors('email')}" th:text="${err}"></li>
-                    <li th:each="err : ${#fields.errors('password')}" th:text="${err}"></li>
-                    <li th:each="err : ${#fields.errors('roles')}" th:text="${err}"></li>
-                </ul>
-            </div>
-
             <!-- Determine form action and method based on whether we're creating or editing -->
             <form th:action="${user.id != null ? '/admin/users/' + user.id : '/admin/users'}"
                   th:object="${user}" method="post">
@@ -48,7 +38,7 @@
                                    style="max-width:400px;"
                                    th:readonly="${user.id != null}"
                                    th:placeholder="${user.id != null} ? 'Read-only' : 'jdoe3'"/>
-                            <div class="text-danger" th:if="${#fields.hasErrors('username')}" th:errors="*{username}"></div>
+                            <div class="text-danger" th:errors="*{username}"></div>
                             <small class="text-muted" th:if="${user.id != null}">Username cannot be changed after creation.</small>
                         </div>
                     </div>
@@ -57,7 +47,7 @@
                             <label class="form-label" for="displayName">Display Name *</label>
                             <input class="form-control" id="displayName" th:field="*{displayName}" required
                                    style="max-width:400px;" placeholder="Jane Doe"/>
-                            <div class="text-danger" th:if="${#fields.hasErrors('displayName')}" th:errors="*{displayName}"></div>
+                            <div class="text-danger" th:errors="*{displayName}"></div>
                         </div>
                     </div>
                 </div>
@@ -66,7 +56,7 @@
                     <label class="form-label" for="email">Email</label>
                     <input class="form-control" id="email" th:field="*{email}"
                            style="max-width:400px;" type="email" placeholder="jdoe@virginia.edu"/>
-                    <div class="text-danger" th:if="${#fields.hasErrors('email')}" th:errors="*{email}"></div>
+                    <div class="text-danger" th:errors="*{email}"></div>
                 </div>
 
                 <!-- Password — only shown on create -->
@@ -75,7 +65,7 @@
                         <label class="form-label" for="password">Password *</label>
                         <input class="form-control" id="password" th:field="*{password}" required
                                style="max-width:400px;" type="password" placeholder="At least 4 characters"/>
-                        <div class="text-danger" th:if="${#fields.hasErrors('password')}" th:errors="*{password}"></div>
+                        <div class="text-danger" th:errors="*{password}"></div>
                     </div>
                 </div>
 
@@ -107,7 +97,7 @@
                             </div>
                         </div>
                     </div>
-                    <div class="text-danger" th:if="${#fields.hasErrors('roles')}" th:errors="*{roles}"></div>
+                    <div class="text-danger" th:errors="*{roles}"></div>
                 </div>
 
                 <!-- Enabled toggle — only shown on edit -->

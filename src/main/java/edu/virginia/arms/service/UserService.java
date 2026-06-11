@@ -10,7 +10,6 @@ import org.springframework.context.ApplicationContext;
 import org.springframework.context.ApplicationListener;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.context.annotation.Profile;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetails;
@@ -29,18 +28,14 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 
 /**
- * Production-profile user management and authentication.
+ * User management and authentication.
  * <p>
  * Provides a database-backed {@link UserDetailsService} for Spring Security form login,
  * a {@link BCryptPasswordEncoder} bean, and seeds a default admin user on first startup
  * if no active users exist in the database.
- * <p>
- * This class is annotated with {@code @Profile("prod")} so it does not conflict with
- * the dev profile's in-memory user store ({@code SecurityConfig.devUserDetailsService}).
  */
 @Slf4j
 @Configuration
-@Profile("prod")
 public class UserService {
 
     private final UserRepository userRepository;
@@ -276,9 +271,7 @@ public class UserService {
      * List all active (non-deleted) users with pagination.
      */
     public Page<User> listAllActiveUsers(org.springframework.data.domain.Pageable pageable) {
-        Page<User> pageResult = userRepository.findAll(
-                org.springframework.data.domain.PageRequest.of(
-                        pageable.getPageNumber(), pageable.getPageSize(), pageable.getSort()));
+        Page<User> pageResult = userRepository.findAllByDeletedAtIsNull(pageable);
         long total = userRepository.countByDeletedAtIsNull();
         return new PageImpl<>(pageResult.getContent(), pageable, total);
     }

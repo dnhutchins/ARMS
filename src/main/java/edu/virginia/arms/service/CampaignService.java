@@ -118,7 +118,9 @@ public class CampaignService {
                 .build();
 
         run = campaignRunRepository.save(run);
-        log.info("Started campaign run: {} for campaign: {}", run.getId(), campaign.getName());
+        // Re-fetch to get the generated runNumber from the DB trigger
+        run = campaignRunRepository.findById(run.getId()).orElse(run);
+        log.info("Started campaign run: {} (#{}) for campaign: {}", run.getId(), run.getRunNumber(), campaign.getName());
         return run;
     }
 

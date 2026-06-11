@@ -1,11 +1,11 @@
 package edu.virginia.arms.controller.web;
 
+import edu.virginia.arms.dto.request.PasswordResetForm;
 import edu.virginia.arms.entity.User;
 import edu.virginia.arms.entity.enums.UserRole;
 import edu.virginia.arms.exception.ResourceNotFoundException;
 import edu.virginia.arms.service.UserService;
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.NotBlank;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -14,6 +14,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.validation.BindingResult;
+import org.springframework.validation.BeanPropertyBindingResult;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
@@ -62,10 +63,12 @@ public class UserController {
      */
     @GetMapping("/new")
     public String showCreateForm(Model model) {
-        // Add plain User as "user" for th:object and as "username" for #fields.hasErrors()
+        // Add synthetic BindingResult so #fields.hasErrors() works for any field name on GET
         User emptyUser = new User();
+        BeanPropertyBindingResult emptyResult = new BeanPropertyBindingResult(emptyUser, "user");
         model.addAttribute("user", emptyUser);
         model.addAttribute("username", emptyUser);
+        model.addAttribute(emptyResult);
         model.addAttribute("currentPage", "admin-users");
         model.addAttribute("pageTitle", "Create User");
         return "admin/user-form";
@@ -117,8 +120,10 @@ public class UserController {
     public String showEditForm(@PathVariable UUID id, Model model) {
         User user = userService.getUserById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("User not found: " + id));
+        BeanPropertyBindingResult emptyResult = new BeanPropertyBindingResult(user, "user");
         model.addAttribute("user", user);
         model.addAttribute("username", user);
+        model.addAttribute(emptyResult);
         model.addAttribute("currentPage", "admin-users");
         model.addAttribute("pageTitle", "Edit User");
         return "admin/user-form";
@@ -158,28 +163,24 @@ public class UserController {
      */
     @PostMapping("/{id}/password")
     public String resetPassword(@PathVariable UUID id,
-                                 @NotBlank(message = "New password is required") String newPassword,
-                                 @NotBlank(message = "Please confirm the password") String confirmPassword,
+                                 @Valid PasswordResetForm form,
                                  BindingResult result,
                                  RedirectAttributes redirectAttributes) {
 
-        if (!newPassword.equals(confirmPassword)) {
+        if (!form.getNewPassword().equals(form.getConfirmPassword())) {
             result.rejectValue("confirmPassword", "error.password.match", "Passwords do not match");
-        }
-
-        if (newPassword.length() < 4) {
-            result.rejectValue("newPassword", "error.password.length", "Password must be at least 4 characters");
         }
 
         if (result.hasErrors()) {
             User u = userService.getUserById(id).orElseThrow();
-            redirectAttributes.addFlashAttribute("org.springframework.validation.BindingResult.user", result);
+            redirectAttributes.addFlashAttribute("org.springframework.validation.BindingResult.form", result);
+            redirectAttributes.addFlashAttribute("form", form);
             redirectAttributes.addFlashAttribute("user", u);
             redirectAttributes.addFlashAttribute("username", u);
             return "redirect:/admin/users/" + id + "/edit";
         }
 
-        userService.resetPassword(id, newPassword);
+        userService.resetPassword(id, form.getNewPassword());
         redirectAttributes.addFlashAttribute("message", "Password reset successfully");
         return "redirect:/admin/users";
     }

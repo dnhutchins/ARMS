@@ -29,8 +29,19 @@ public class CampaignRun extends BaseEntity {
      * Auto-incrementing run number for display purposes.
      * Set by a database trigger on INSERT if null.
      */
-    @Column(name = "run_number", nullable = false)
+    @Column(name = "run_number")
     private Integer runNumber;
+
+    /**
+     * Computed number of pending scope items (total - decided).
+     * Not persisted — derived from totalItems and decidedItems.
+     */
+    @Transient
+    public Integer getPendingItems() {
+        int total = totalItems != null ? totalItems : 0;
+        int decided = decidedItems != null ? decidedItems : 0;
+        return total - decided;
+    }
 
     @Column(name = "started_at")
     private Instant startedAt;
