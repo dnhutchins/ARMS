@@ -24,11 +24,6 @@
             <!-- Flash messages -->
             <div th:if="${message}" class="alert-arms alert-arms-success mb-3" th:text="${message}"></div>
             <div th:if="${error}" class="alert-arms alert-arms-danger mb-3" th:text="${error}"></div>
-            <div th:if="${#fields.hasErrors()}" class="alert-arms alert-arms-danger mb-3">
-                <ul class="mb-0" style="padding-left:1.25rem;">
-                    <li th:each="err : ${#fields.errors()}" th:text="${err}"></li>
-                </ul>
-            </div>
 
             <form th:action="${action != null ? action : '/connectors'}" th:object="${connector}" method="post">
                 <input type="hidden" th:if="${connector.id != null}" name="id" th:value="${connector.id}"/>
