@@ -29,9 +29,9 @@
         <tbody>
         <tr th:each="campaign : ${campaigns}">
             <td><a th:href="@{/campaigns/{id}(id=${campaign.id})}" th:text="${campaign.name}">Campaign</a></td>
-            <td th:text="${campaign.campaignType.name()}">GROUP_ATTESTATION</td>
+            <td th:text="${campaign.campaignType}">GROUP_ATTESTATION</td>
             <td th:text="${campaign.connector != null ? campaign.connector.name : '-'}">-</td>
-            <td th:text="${campaign.certifierStrategy.name()}">OWNER</td>
+            <td th:text="${campaign.certifierStrategy}">OWNER</td>
             <td>
                 <span class="badge" th:classappend="${campaign.active} ? 'bg-success' : 'bg-danger'"
                       th:text="${campaign.active} ? 'Active' : 'Inactive'">Active</span>
@@ -40,7 +40,7 @@
             <td th:text="${campaign.createdAt != null ? #temporals.format(campaign.createdAt, 'yyyy-MM-dd') : '-'}">-</td>
             <td>
                 <a class="btn btn-sm btn-outline-primary" th:href="@{/campaigns/{id}(id=${campaign.id})}">View</a>
-                <a class="btn btn-sm btn-outline-secondary" th:href="@{/campaigns/{id}/edit}(id=${campaign.id})}">Edit</a>
+                <a class="btn btn-sm btn-outline-secondary" th:href="@{/campaigns/{id}/edit(id=${campaign.id})}">Edit</a>
             </td>
         </tr>
         <tr th:if="${#lists.isEmpty(campaigns)}">

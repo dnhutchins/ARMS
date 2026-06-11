@@ -38,8 +38,8 @@
                             <td th:text="${run.runNumber}">1</td>
                             <td>
                                 <span class="badge"
-                                      th:classappend="${run.state.name().equals('ACTIVE')} ? 'bg-info' : 'bg-warning'"
-                                      th:text="${run.state.name()}">STATUS</span>
+                                      th:classappend="${run.state.equals('ACTIVE')} ? 'bg-info' : 'bg-warning'"
+                                      th:text="${run.state}">STATUS</span>
                             </td>
                             <td th:if="${run.startedAt != null}" th:text="${#temporals.format(run.startedAt, 'yyyy-MM-dd HH:mm')}">—</td>
                             <td th:if="${run.startedAt == null}" class="text-muted">Not started</td>

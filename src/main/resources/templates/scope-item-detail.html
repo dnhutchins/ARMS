@@ -44,7 +44,7 @@
             </thead>
             <tbody>
             <tr th:each="d : ${decisions}">
-                <td th:text="${d.decision.name()}">APPROVE</td>
+                <td th:text="${d.decision}">APPROVE</td>
                 <td th:text="${d.comment}">-</td>
                 <td th:text="${d.channel}">web</td>
                 <td th:text="${d.decidedAt != null ? #temporals.format(d.decidedAt, 'yyyy-MM-dd HH:mm') : '—'}">-</td>

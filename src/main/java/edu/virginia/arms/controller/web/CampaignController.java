@@ -65,7 +65,7 @@ public class CampaignController {
     @PreAuthorize("hasRole('ADMIN')")
     public String newCampaignForm(Model model) {
         model.addAttribute("campaignForm", new CampaignCreateRequest());
-        model.addAttribute("connectorOptions", connectorRepository.findByActiveTrueAndDeletedAtIsNull());
+        model.addAttribute("connectors", connectorRepository.findByActiveTrueAndDeletedAtIsNull());
         model.addAttribute("pageTitle", "Create Campaign");
         return "campaign-form";
     }

@@ -25,8 +25,8 @@
                 <dt class="col-sm-3">Decision</dt>
                 <dd class="col-sm-9">
                     <span class="badge"
-                          th:classappend="${decision.decision.name().equals('APPROVE')} ? 'bg-success' : 'bg-warning'"
-                          th:text="${decision.decision.name()}">DECISION</span>
+                          th:classappend="${decision.decision.equals('APPROVE')} ? 'bg-success' : 'bg-warning'"
+                          th:text="${decision.decision}">DECISION</span>
                 </dd>
                 <dt class="col-sm-3">Certifier</dt>
                 <dd class="col-sm-9" th:text="${decision.certifierId}">—</dd>

@@ -62,7 +62,7 @@
             <td th:if="${run.campaign != null}"><a th:href="@{/campaigns/{id}(id=${run.campaign.id})}"
                    th:text="${run.campaign.name}">Campaign</a></td>
             <td th:if="${run.campaign == null}" class="text-muted">—</td>
-            <td><span class="badge bg-secondary" th:text="${run.state.name()}">PENDING</span></td>
+            <td><span class="badge bg-secondary" th:text="${run.state}">PENDING</span></td>
             <td th:text="${run.totalItems}">0</td>
             <td th:text="${run.totalItems - run.decidedItems}">0</td>
             <td th:text="${run.decidedItems}">0</td>

@@ -30,7 +30,7 @@
                         <tr th:each="campaign : ${campaigns}">
                             <td th:text="${campaign.name}">Campaign Name</td>
                             <td>
-                                <span class="badge bg-secondary" th:text="${campaign.campaignType.name()}">TYPE</span>
+                                <span class="badge bg-secondary" th:text="${campaign.campaignType}">TYPE</span>
                             </td>
                             <td>
                                 <span class="badge"
@@ -38,7 +38,7 @@
                                       th:text="${campaign.active} ? 'Active' : 'Inactive'">Active</span>
                             </td>
                             <td>
-                                <span class="badge bg-info" th:text="${campaign.certifierStrategy.name()}">OWNER</span>
+                                <span class="badge bg-info" th:text="${campaign.certifierStrategy}">OWNER</span>
                             </td>
                             <td>
                                 <a th:href="@{/admin/campaigns/{id}/runs(id=${campaign.id})}" class="btn btn-sm btn-outline-primary">Run History</a>

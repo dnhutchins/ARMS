@@ -21,7 +21,7 @@
     <div class="row mb-3">
         <div class="col-md-3">
             <strong>State:</strong>
-            <span class="badge bg-secondary" th:text="${run.state.name()}">PENDING</span>
+            <span class="badge bg-secondary" th:text="${run.state}">PENDING</span>
         </div>
         <div class="col-md-3">
             <strong>Total Items:</strong> <span th:text="${run.totalItems}">0</span>
@@ -35,7 +35,7 @@
     </div>
 
     <div class="mb-3">
-        <a class="btn btn-success" th:if="${run.state.name().equals('ACTIVE')}"
+        <a class="btn btn-success" th:if="${run.state.equals('ACTIVE')}"
            th:href="@{/campaigns/{id}/runs/{runId}/close(id=${run.campaignId}, runId=${run.id})}">
             <i class="bi bi-check-circle"></i> Close Run
         </a>
@@ -60,7 +60,7 @@
             <td th:text="${item.assignedCertifierId}">-</td>
             <td>
                 <span th:if="${item.decision != null}"
-                      th:text="${item.decision.decision.name()}">-</span>
+                      th:text="${item.decision.decision}">-</span>
                 <span th:unless="${item.decision != null}" class="text-muted">Pending</span>
             </td>
             <td th:text="${item.dueDate != null ? #temporals.format(item.dueDate, 'yyyy-MM-dd HH:mm') : '-'}">-</td>
