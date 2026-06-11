@@ -1,0 +1,42 @@
+# ARMS — Production profile
+spring:
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:arms}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+    driver-class-name: org.postgresql.Driver
+    hikari:
+      maximum-pool-size: ${DB_POOL_SIZE:20}
+      minimum-idle: 5
+      connection-timeout: 30000
+      idle-timeout: 600000
+      max-lifetime: 1800000
+  jpa:
+    hibernate:
+      ddl-auto: none
+    show-sql: false
+    properties:
+      hibernate:
+        format_sql: false
+        dialect: org.hibernate.dialect.PostgreSQLDialect
+  flyway:
+    out-of-order: true
+  thymeleaf:
+    cache: true
+
+logging:
+  level:
+    root: WARN
+    edu.virginia.arms: INFO
+    org.springframework.web: WARN
+    org.hibernate.SQL: WARN
+
+arms:
+  jwt:
+    secret: ${ARMS_JWT_SECRET}
+    expiration-ms: 86400000
+  cors:
+    allowed-origins: ${ARMS_CORS_ORIGINS}
+  rate-limit:
+    enabled: true
+    requests-per-minute: 60

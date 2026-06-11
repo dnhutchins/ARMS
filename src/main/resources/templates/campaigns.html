@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="en"
+      th:replace="~{layout :: layout(~{::title}, ~{::main})}">
+<head>
+    <title>Campaigns — ARMS</title>
+</head>
+<body>
+<main>
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <h1>Campaigns</h1>
+        <a class="btn btn-primary" th:href="@{/campaigns/new}">
+            <i class="bi bi-plus-circle"></i> New Campaign
+        </a>
+    </div>
+
+    <table class="table table-striped table-hover">
+        <thead>
+        <tr>
+            <th>Name</th>
+            <th>Type</th>
+            <th>Connector</th>
+            <th>Strategy</th>
+            <th>Status</th>
+            <th>Runs</th>
+            <th>Created</th>
+            <th>Actions</th>
+        </tr>
+        </thead>
+        <tbody>
+        <tr th:each="campaign : ${campaigns}">
+            <td><a th:href="@{/campaigns/{id}(id=${campaign.id})}" th:text="${campaign.name}">Campaign</a></td>
+            <td th:text="${campaign.campaignType.name()}">GROUP_ATTESTATION</td>
+            <td th:text="${campaign.connector != null ? campaign.connector.name : '-'}">-</td>
+            <td th:text="${campaign.certifierStrategy.name()}">OWNER</td>
+            <td>
+                <span class="badge" th:classappend="${campaign.active} ? 'bg-success' : 'bg-danger'"
+                      th:text="${campaign.active} ? 'Active' : 'Inactive'">Active</span>
+            </td>
+            <td th:text="${#lists.size(campaign.runs)}">0</td>
+            <td th:text="${campaign.createdAt != null ? #temporals.format(campaign.createdAt, 'yyyy-MM-dd') : '-'}">-</td>
+            <td>
+                <a class="btn btn-sm btn-outline-primary" th:href="@{/campaigns/{id}(id=${campaign.id})}">View</a>
+                <a class="btn btn-sm btn-outline-secondary" th:href="@{/campaigns/{id}/edit}(id=${campaign.id})}">Edit</a>
+            </td>
+        </tr>
+        <tr th:if="${#lists.isEmpty(campaigns)}">
+            <td colspan="8" class="text-center text-muted">No campaigns found.</td>
+        </tr>
+        </tbody>
+    </table>
+</main>
+</body>
+</html>

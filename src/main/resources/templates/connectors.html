@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="en"
+      th:replace="~{layout :: layout(~{::title}, ~{::main})}">
+<head>
+    <title>Connectors — ARMS</title>
+</head>
+<body>
+<main>
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <h1>Connectors</h1>
+        <a class="btn btn-primary" th:href="@{/connectors/new}">
+            <i class="bi bi-plus-circle"></i> Register Connector
+        </a>
+    </div>
+
+    <table class="table table-striped table-hover">
+        <thead>
+        <tr>
+            <th>Name</th>
+            <th>Type</th>
+            <th>Auth Method</th>
+            <th>Base URL</th>
+            <th>Status</th>
+            <th>Actions</th>
+        </tr>
+        </thead>
+        <tbody>
+        <tr th:each="connector : ${connectors}">
+            <td th:text="${connector.name}">Connector</td>
+            <td th:text="${connector.type.name()}">REST</td>
+            <td th:text="${connector.authMethod.name()}">BEARER</td>
+            <td th:text="${connector.baseUrl}">-</td>
+            <td>
+                <span class="badge" th:classappend="${connector.status.name() == 'ACTIVE'} ? 'bg-success' : 'bg-danger'"
+                      th:text="${connector.status.name()}">ACTIVE</span>
+            </td>
+            <td>
+                <a class="btn btn-sm btn-outline-primary" th:href="@{/connectors/{id}(id=${connector.id})}">Edit</a>
+                <form th:action="@{/connectors/{id}(id=${connector.id})}" method="post" class="d-inline">
+                    <input type="hidden" name="_method" value="delete"/>
+                    <button class="btn btn-sm btn-outline-danger" type="submit"
+                            th:onclick="'return confirm(\'Delete this connector?\')'">
+                        <i class="bi bi-trash"></i>
+                    </button>
+                </form>
+            </td>
+        </tr>
+        <tr th:if="${#lists.isEmpty(connectors)}">
+            <td colspan="6" class="text-center text-muted">No connectors found.</td>
+        </tr>
+        </tbody>
+    </table>
+</main>
+</body>
+</html>

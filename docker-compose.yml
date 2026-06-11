@@ -1,0 +1,42 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: arms
+      POSTGRES_USER: arms
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-arms}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U arms"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  arms:
+    image: arms:latest
+    build: .
+    environment:
+      SPRING_PROFILES_ACTIVE: dev
+      DB_HOST: postgres
+      DB_NAME: arms
+      DB_USERNAME: arms
+      DB_PASSWORD: ${DB_PASSWORD:-arms}
+      ARMS_JWT_SECRET: ${ARMS_JWT_SECRET:-dev-jwt-secret-change-me-in-production-use-longer}
+      ARMS_CORS_ORIGINS: ${ARMS_CORS_ORIGINS:-http://localhost:3000}
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+    volumes:
+      - arms_logs:/var/log/arms
+
+volumes:
+  postgres_data:
+  arms_logs:

@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="en"
+      th:replace="~{layout :: layout(~{::title}, ~{::main})}">
+<head>
+    <title>Scope Item — ARMS</title>
+</head>
+<body>
+<main>
+    <nav aria-label="breadcrumb">
+        <ol class="breadcrumb">
+            <li class="breadcrumb-item"><a th:href="@{/campaigns}">Campaigns</a></li>
+            <li class="breadcrumb-item"><a th:href="@{/campaigns/{id}(id=${scopeItem.campaignRun.id})}">Campaign</a></li>
+            <li class="breadcrumb-item"><a th:href="@{/campaigns/{id}/runs/{runId}(id=${scopeItem.campaignRun.campaign.id}, runId=${scopeItem.campaignRun.id})}">Run</a></li>
+            <li class="breadcrumb-item active">Scope Item</li>
+        </ol>
+    </nav>
+
+    <h1>Scope Item</h1>
+
+    <div class="row mb-3">
+        <div class="col-md-6">
+            <table class="table table-sm">
+                <tr><th>Subject</th><td th:text="${scopeItem.subjectLabel}">-</td></tr>
+                <tr><th>Subject ID</th><td th:text="${scopeItem.subjectId}">-</td></tr>
+                <tr><th>Type</th><td th:text="${scopeItem.subjectType}">-</td></tr>
+                <tr><th>Resource</th><td th:text="${scopeItem.resourceLabel}">-</td></tr>
+                <tr><th>Certifier</th><td th:text="${scopeItem.assignedCertifierId}">-</td></tr>
+                <tr><th>Due Date</th>
+                    <td th:text="${scopeItem.dueDate != null ? #temporals.format(scopeItem.dueDate, 'yyyy-MM-dd HH:mm') : '—'}">-</td></tr>
+                <tr><th>State</th>
+                    <td><span class="badge"
+                              th:classappend="${scopeItem.isDecided()} ? 'bg-success' : 'bg-warning'"
+                              th:text="${scopeItem.isDecided()} ? 'Decided' : 'Pending'">Pending</span></td>
+                </tr>
+            </table>
+        </div>
+    </div>
+
+    <div th:if="${scopeItem.isDecided() and scopeItem.latestDecision != null}">
+        <h2>Decision History</h2>
+        <table class="table table-sm table-striped">
+            <thead>
+            <tr><th>Decision</th><th>Comment</th><th>Channel</th><th>Date</th></tr>
+            </thead>
+            <tbody>
+            <tr th:each="d : ${decisions}">
+                <td th:text="${d.decision.name()}">APPROVE</td>
+                <td th:text="${d.comment}">-</td>
+                <td th:text="${d.channel}">web</td>
+                <td th:text="${d.decidedAt != null ? #temporals.format(d.decidedAt, 'yyyy-MM-dd HH:mm') : '—'}">-</td>
+            </tr>
+            </tbody>
+        </table>
+    </div>
+
+    <div class="mt-3">
+        <a class="btn btn-primary" th:href="@{/campaigns/scope-items/{id}/decision-form(id=${scopeItem.id})}">
+            <i class="bi bi-pencil-square"></i> Record Decision
+        </a>
+    </div>
+</main>
+</body>
+</html>

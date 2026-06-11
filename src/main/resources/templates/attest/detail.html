@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="en"
+      th:replace="~{layout :: layout(~{::title}, ~{::main})}">
+<head>
+    <title>Attest — ARMS</title>
+</head>
+<body>
+<main>
+    <a th:href="@{/attest/list}" class="btn btn-secondary mb-3">
+        <i class="bi bi-arrow-left"></i> Back to My Items
+    </a>
+
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <h1 class="mb-0" th:text="${item.subjectLabel}">Subject</h1>
+        <span class="badge"
+              th:classappend="${item.isDecided()} ? 'bg-success' : 'bg-warning'"
+              th:text="${item.isDecided()} ? 'DECIDED' : 'PENDING'">STATUS</span>
+    </div>
+
+    <!-- Previous decision display -->
+    <div class="card mb-3" th:if="${decision != null}">
+        <div class="card-body">
+            <h5 class="card-title">Previous Decision</h5>
+            <dl class="row">
+                <dt class="col-sm-3">Decision</dt>
+                <dd class="col-sm-9">
+                    <span class="badge"
+                          th:classappend="${decision.decision.name().equals('APPROVE')} ? 'bg-success' : 'bg-warning'"
+                          th:text="${decision.decision.name()}">DECISION</span>
+                </dd>
+                <dt class="col-sm-3">Certifier</dt>
+                <dd class="col-sm-9" th:text="${decision.certifierId}">—</dd>
+                <th:block th:if="${decision.comment != null}">
+                    <dt class="col-sm-3">Comment</dt>
+                    <dd class="col-sm-9" th:text="${decision.comment}">—</dd>
+                </th:block>
+                <dt class="col-sm-3">Channel</dt>
+                <dd class="col-sm-9" th:text="${decision.channel}">—</dd>
+                <dt class="col-sm-3">Date</dt>
+                <dd class="col-sm-9" th:text="${decision.decidedAt != null ? #temporals.format(decision.decidedAt, 'yyyy-MM-dd HH:mm:ss') : '—'}">—</dd>
+            </dl>
+        </div>
+    </div>
+
+    <!-- Scope item details -->
+    <div class="card mb-3">
+        <div class="card-body">
+            <h5 class="card-title">Scope Item Details</h5>
+            <dl class="row">
+                <dt class="col-sm-3">Type</dt>
+                <dd class="col-sm-9">
+                    <span class="badge bg-secondary" th:text="${item.subjectType}">TYPE</span>
+                </dd>
+                <dt class="col-sm-3">Resource</dt>
+                <dd class="col-sm-9" th:text="${item.resourceLabel ?: '—'}">—</dd>
+                <dt class="col-sm-3">Assigned Certifier</dt>
+                <dd class="col-sm-9" th:text="${item.assignedCertifierId}">—</dd>
+                <dt class="col-sm-3">Due Date</dt>
+                <dd class="col-sm-9" th:if="${item.dueDate != null}" th:text="${#temporals.format(item.dueDate, 'yyyy-MM-dd HH:mm')}">—</dd>
+                <dd class="col-sm-9 text-muted" th:if="${item.dueDate == null}">No due date</dd>
+            </dl>
+        </div>
+    </div>
+
+    <!-- Decision form -->
+    <div class="card" style="max-width: 600px;">
+        <div class="card-body">
+            <h5 class="card-title">Record Decision</h5>
+            <form th:action="@{/campaigns/attest/{id}/decide(id=${item.id})}" method="post">
+                <div class="mb-3">
+                    <label for="decision" class="form-label">Decision *</label>
+                    <select id="decision" name="decision" class="form-select" required>
+                        <option value="">— Select —</option>
+                        <option th:each="opt : ${decisionOptions}"
+                                th:value="${opt}"
+                                th:text="${#strings.toUpperCase(opt)}">OPTION</option>
+                    </select>
+                </div>
+                <div class="mb-3">
+                    <label for="comment" class="form-label">Comment (optional)</label>
+                    <textarea id="comment" name="comment" class="form-control" rows="3"
+                              placeholder="Reason for your decision..."></textarea>
+                </div>
+                <button type="submit" class="btn btn-primary">Submit Decision</button>
+            </form>
+        </div>
+    </div>
+</main>
+</body>
+</html>

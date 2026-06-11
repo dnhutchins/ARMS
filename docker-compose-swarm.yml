@@ -1,0 +1,125 @@
+version: '3.8'
+
+# ---------------------------------------------------------------------------
+# Docker Swarm secrets — sensitive values, encrypted in Raft log,
+# mounted as files at /run/secrets/<name> inside each service.
+# ---------------------------------------------------------------------------
+secrets:
+  db_password:
+    file: ./secrets/db_password.txt
+  db_username:
+    file: ./secrets/db_username.txt
+  jwt_secret:
+    file: ./secrets/jwt_secret.txt
+  cors_origins:
+    file: ./secrets/cors_origins.txt
+
+# ---------------------------------------------------------------------------
+# Docker Swarm configs — non-sensitive config files, mounted into the
+# container at the specified target path.
+# ---------------------------------------------------------------------------
+configs:
+  application-prod:
+    file: ./configs/application-prod.yaml
+  logback-spring:
+    file: ./configs/logback-spring.xml
+
+services:
+  redis:
+    image: redis:7-alpine
+    command: redis-server --appendonly yes
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    networks:
+      - arms-network
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: on-failure
+        delay: 5s
+        max_attempts: 3
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      # POSTGRES uses _FILE suffix to read from secret files
+      POSTGRES_DB: arms
+      POSTGRES_USER_FILE: /run/secrets/db_username
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    secrets:
+      - db_password
+      - db_username
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U arms"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - arms-network
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: on-failure
+        delay: 5s
+        max_attempts: 3
+
+  arms:
+    image: arms:latest
+    # Configs are mounted into /app/config/ so Spring Boot picks them up
+    # via spring.config.additional-location (set in Dockerfile ENTRYPOINT).
+    configs:
+      - source: application-prod
+        target: /app/config/application-prod.yaml
+      - source: logback-spring
+        target: /app/config/logback-spring.xml
+    environment:
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_NAME=arms
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+    secrets:
+      - db_password
+      - db_username
+      - jwt_secret
+      - cors_origins
+    ports:
+      - "8080:8080"
+    networks:
+      - arms-network
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: on-failure
+        delay: 10s
+        max_attempts: 3
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 512M
+        reservations:
+          cpus: '0.25'
+          memory: 128M
+      update_config:
+        parallelism: 1
+        order: start-first
+      rollback_config:
+        parallelism: 1
+        order: start-first
+
+networks:
+  arms-network:
+    driver: overlay
+
+volumes:
+  postgres_data:
+    driver: local
+  redis_data:
+    driver: local

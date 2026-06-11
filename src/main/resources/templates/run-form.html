@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="en"
+      th:replace="~{layout :: layout(~{::title}, ~{::main})}">
+<head>
+    <title>Start Run — ARMS</title>
+</head>
+<body>
+<main>
+    <h1>Start Campaign Run</h1>
+    <p class="text-muted">Starting run for campaign: <strong th:text="${campaign.name}">-</strong></p>
+
+    <form th:action="@{/campaigns/{id}/start-run(id=${campaign.id})}" method="post">
+        <div class="mb-3">
+            <label class="form-label" for="description">Run Description (optional)</label>
+            <textarea class="form-control" id="description" name="description" rows="2"></textarea>
+        </div>
+
+        <button class="btn btn-success" type="submit">
+            <i class="bi bi-play-circle"></i> Start Run
+        </button>
+        <a class="btn btn-secondary" th:href="@{/campaigns/{id}(id=${campaign.id})}">Cancel</a>
+    </form>
+</main>
+</body>
+</html>

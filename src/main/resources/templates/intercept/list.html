@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="en"
+      th:replace="~{layout :: layout(~{::title}, ~{::main})}">
+<head>
+    <title>Pending Attestations — ARMS</title>
+</head>
+<body>
+<main>
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <h1 th:text="${campaign.name}">Campaign</h1>
+        <a th:href="@{/}" class="btn btn-secondary">
+            <i class="bi bi-house"></i> Dashboard
+        </a>
+    </div>
+
+    <div class="card mb-3">
+        <div class="card-body">
+            <h5 class="card-title">Pending Attestations</h5>
+            <p class="card-text text-muted" th:if="${eppn}">
+                Filtered by user: <strong th:text="${eppn}">—</strong>
+            </p>
+
+            <div class="table-responsive" th:if="${pendingItems != null and !pendingItems.empty}">
+                <table class="table table-hover">
+                    <thead>
+                        <tr>
+                            <th>Subject</th>
+                            <th>Resource</th>
+                            <th>Status</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr th:each="item : ${pendingItems}">
+                            <td th:text="${item.subjectLabel}">Subject</td>
+                            <td th:text="${item.resourceLabel ?: '—'}">Resource</td>
+                            <td>
+                                <span class="badge"
+                                      th:classappend="${item.isDecided()} ? 'bg-success' : 'bg-warning'"
+                                      th:text="${item.isDecided()} ? 'DECIDED' : 'PENDING'">STATUS</span>
+                            </td>
+                            <td>
+                                <a th:href="@{/campaigns/scope-items/{id}(id=${item.id})}" class="btn btn-sm btn-primary">Review</a>
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+            <p th:if="${pendingItems == null or pendingItems.empty}" class="text-muted text-center py-3">
+                No pending attestations for this campaign.
+            </p>
+        </div>
+    </div>
+</main>
+</body>
+</html>

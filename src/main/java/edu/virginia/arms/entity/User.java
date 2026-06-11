@@ -1,0 +1,83 @@
+package edu.virginia.arms.entity;
+
+import edu.virginia.arms.entity.enums.UserRole;
+import jakarta.persistence.*;
+import lombok.*;
+import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.annotations.UpdateTimestamp;
+import org.hibernate.type.SqlTypes;
+
+import java.time.Instant;
+import java.util.*;
+
+/**
+ * Application user — the production identity backed by the database.
+ * Used by the prod-profile UserDetailsService for form-based login.
+ * In production, this table is seeded with at least one admin user on first startup.
+ * <p>
+ * Roles are stored as a JSONB array for flexibility (e.g. ["ADMIN","CERTIFIER"]).
+ * This matches the role model used by the dev in-memory store and the JWT-based auth.
+ */
+@Entity
+@Table(name = "arms_users")
+@Getter @Setter
+@NoArgsConstructor
+@AllArgsConstructor
+@Builder
+public class User extends BaseEntity {
+
+    @Column(name = "username", nullable = false, length = 100, unique = true)
+    private String username;
+
+    @Column(name = "encoded_password", nullable = false, length = 60)
+    private String encodedPassword;
+
+    @Column(name = "email", length = 255)
+    private String email;
+
+    @Column(name = "display_name", length = 255)
+    private String displayName;
+
+    @Column(name = "enabled", nullable = false)
+    @Builder.Default
+    private Boolean enabled = true;
+
+    @CreationTimestamp
+    @Column(name = "last_login_at")
+    private Instant lastLoginAt;
+
+    /**
+     * JSONB array of role names, e.g. ["ADMIN","CAMPAIGN_MANAGER","CERTIFIER"].
+     */
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "roles", nullable = false, columnDefinition = "jsonb")
+    @Builder.Default
+    private List<UserRole> roles = new ArrayList<>();
+
+    @PrePersist
+    public void prePersist() {
+        if (roles == null) roles = new ArrayList<>();
+        if (enabled == null) enabled = true;
+    }
+
+    /**
+     * Returns true if this user has the given role name (e.g. "ADMIN").
+     */
+    public boolean hasRole(String roleName) {
+        return roles != null && roles.stream()
+                .anyMatch(r -> r.name().equals(roleName));
+    }
+
+    /**
+     * Adds a role to this user.
+     */
+    public void addRole(UserRole role) {
+        if (this.roles == null) {
+            this.roles = new ArrayList<>();
+        }
+        if (!this.roles.contains(role)) {
+            this.roles.add(role);
+        }
+    }
+}

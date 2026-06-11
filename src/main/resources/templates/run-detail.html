@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="en"
+      th:replace="~{layout :: layout(~{::title}, ~{::main})}">
+<head>
+    <title>Run — ARMS</title>
+</head>
+<body>
+<main>
+    <nav aria-label="breadcrumb">
+        <ol class="breadcrumb">
+            <li class="breadcrumb-item"><a th:href="@{/campaigns}">Campaigns</a></li>
+            <li class="breadcrumb-item"><a th:href="@{/campaigns/{id}(id=${run.campaign.id})}"
+                                           th:text="${run.campaign.name}">Campaign</a></li>
+            <li class="breadcrumb-item active" th:text="'Run #' + ${run.runNumber}">Run</li>
+        </ol>
+    </nav>
+
+    <h1>Run #<span th:text="${run.runNumber}">1</span></h1>
+    <p class="text-muted" th:text="${run.campaign.name}">Campaign</p>
+
+    <div class="row mb-3">
+        <div class="col-md-3">
+            <strong>State:</strong>
+            <span class="badge bg-secondary" th:text="${run.state.name()}">PENDING</span>
+        </div>
+        <div class="col-md-3">
+            <strong>Total Items:</strong> <span th:text="${run.totalItems}">0</span>
+        </div>
+        <div class="col-md-3">
+            <strong>Decided:</strong> <span th:text="${run.decidedItems}">0</span>
+        </div>
+        <div class="col-md-3">
+            <strong>Pending:</strong> <span th:text="${run.pendingItems}">0</span>
+        </div>
+    </div>
+
+    <div class="mb-3">
+        <a class="btn btn-success" th:if="${run.state.name().equals('ACTIVE')}"
+           th:href="@{/campaigns/{id}/runs/{runId}/close(id=${run.campaignId}, runId=${run.id})}">
+            <i class="bi bi-check-circle"></i> Close Run
+        </a>
+    </div>
+
+    <h2>Scope Items</h2>
+    <table class="table table-sm table-striped">
+        <thead>
+        <tr>
+            <th>Subject</th>
+            <th>Type</th>
+            <th>Certifier</th>
+            <th>Decision</th>
+            <th>Due Date</th>
+            <th>Actions</th>
+        </tr>
+        </thead>
+        <tbody>
+        <tr th:each="item : ${items}">
+            <td th:text="${item.subjectLabel}">Subject</td>
+            <td th:text="${item.subjectType}">USER_ACCESS</td>
+            <td th:text="${item.assignedCertifierId}">-</td>
+            <td>
+                <span th:if="${item.decision != null}"
+                      th:text="${item.decision.decision.name()}">-</span>
+                <span th:unless="${item.decision != null}" class="text-muted">Pending</span>
+            </td>
+            <td th:text="${item.dueDate != null ? #temporals.format(item.dueDate, 'yyyy-MM-dd HH:mm') : '-'}">-</td>
+            <td>
+                <a class="btn btn-sm btn-outline-primary"
+                   th:href="@{/campaigns/scope-items/{id}(id=${item.id})}">View</a>
+            </td>
+        </tr>
+        <tr th:if="${#lists.isEmpty(items)}">
+            <td colspan="6" class="text-center text-muted">No scope items.</td>
+        </tr>
+        </tbody>
+    </table>
+</main>
+</body>
+</html>

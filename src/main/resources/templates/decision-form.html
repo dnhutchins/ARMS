@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="en"
+      th:replace="~{layout :: layout(~{::title}, ~{::main})}">
+<head>
+    <title>Decision — ARMS</title>
+</head>
+<body>
+<main>
+    <h1>Record Decision</h1>
+
+    <form th:action="@{/campaigns/scope-items/{id}/record-decision(id=${decisionForm.scopeItemId})}"
+          th:object="${decisionForm}" method="post">
+        <input type="hidden" th:field="*{scopeItemId}"/>
+        <input type="hidden" th:field="*{channel}"/>
+        <input type="hidden" th:field="*{idempotencyKey}"/>
+
+        <div class="mb-3">
+            <label class="form-label" for="decision">Decision *</label>
+            <select class="form-select" id="decision" name="decision" required>
+                <option value="">-- Select --</option>
+                <option value="APPROVE">Approve</option>
+                <option value="REVOKE">Revoke</option>
+                <option value="REMOVE">Remove</option>
+                <option value="DEFER">Defer</option>
+                <option value="ABSTAIN">Abstain</option>
+            </select>
+        </div>
+
+        <div class="mb-3">
+            <label class="form-label" for="comment">Comment</label>
+            <textarea class="form-control" id="comment" name="comment" rows="3"></textarea>
+        </div>
+
+        <button class="btn btn-primary" type="submit">Submit Decision</button>
+        <a class="btn btn-secondary" th:href="@{/campaigns}">Cancel</a>
+    </form>
+</main>
+</body>
+</html>

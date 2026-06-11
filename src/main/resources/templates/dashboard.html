@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="en"
+      th:replace="~{layout :: layout(~{::title}, ~{::main})}">
+<head>
+    <title>Dashboard — ARMS</title>
+</head>
+<body>
+<main>
+    <h1>Dashboard</h1>
+
+    <div class="row mb-4">
+        <div class="col-md-3">
+            <div class="card">
+                <div class="card-body text-center">
+                    <h2 class="display-4" th:text="${activeCampaigns != null ? activeCampaigns : 0}">0</h2>
+                    <p class="text-muted">Active Campaigns</p>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="card">
+                <div class="card-body text-center">
+                    <h2 class="display-4" th:text="${pendingItems != null ? pendingItems : 0}">0</h2>
+                    <p class="text-muted">Pending Decisions</p>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="card">
+                <div class="card-body text-center">
+                    <h2 class="display-4" th:text="${overdueItems != null ? overdueItems : 0}">0</h2>
+                    <p class="text-muted">Overdue Items</p>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="card">
+                <div class="card-body text-center">
+                    <h2 class="display-4" th:text="${connectorCount != null ? connectorCount : 0}">0</h2>
+                    <p class="text-muted">Connectors</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <h2>Recent Campaign Runs</h2>
+    <table class="table table-striped">
+        <thead>
+        <tr>
+            <th>Run #</th>
+            <th>Campaign</th>
+            <th>State</th>
+            <th>Total</th>
+            <th>Pending</th>
+            <th>Decided</th>
+            <th>Started</th>
+        </tr>
+        </thead>
+        <tbody>
+        <tr th:each="run : ${runs}">
+            <td th:text="'#' + ${run.runNumber}">1</td>
+            <td th:if="${run.campaign != null}"><a th:href="@{/campaigns/{id}(id=${run.campaign.id})}"
+                   th:text="${run.campaign.name}">Campaign</a></td>
+            <td th:if="${run.campaign == null}" class="text-muted">—</td>
+            <td><span class="badge bg-secondary" th:text="${run.state.name()}">PENDING</span></td>
+            <td th:text="${run.totalItems}">0</td>
+            <td th:text="${run.totalItems - run.decidedItems}">0</td>
+            <td th:text="${run.decidedItems}">0</td>
+            <td th:text="${run.startedAt != null ? #temporals.format(run.startedAt, 'yyyy-MM-dd HH:mm') : '-'}">-</td>
+        </tr>
+        <tr th:if="${#lists.isEmpty(runs)}">
+            <td colspan="7" class="text-center text-muted">No runs yet.</td>
+        </tr>
+        </tbody>
+    </table>
+</main>
+</body>
+</html>

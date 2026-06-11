@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="en"
+      th:replace="~{layout :: layout(~{::title}, ~{::main})}">
+<head>
+    <title>Record Decision — ARMS</title>
+</head>
+<body>
+<main>
+    <a th:href="@{/campaigns/scope-items/{id}(id=${scopeItem.id})}" class="btn btn-secondary mb-3">
+        <i class="bi bi-arrow-left"></i> Back to Scope Item
+    </a>
+
+    <h1>Record Decision</h1>
+
+    <div class="card mb-3">
+        <div class="card-body">
+            <h5 class="card-title">Scope Item</h5>
+            <dl class="row mb-0">
+                <dt class="col-sm-3">Subject</dt>
+                <dd class="col-sm-9" th:text="${scopeItem.subjectLabel}">-</dd>
+                <dt class="col-sm-3">Type</dt>
+                <dd class="col-sm-9" th:text="${scopeItem.subjectType}">-</dd>
+                <dt class="col-sm-3">Due Date</dt>
+                <dd class="col-sm-9" th:if="${scopeItem.dueDate != null}"
+                    th:text="${#temporals.format(scopeItem.dueDate, 'yyyy-MM-dd HH:mm')}">-</dd>
+                <dd class="col-sm-9 text-muted" th:if="${scopeItem.dueDate == null}">No due date</dd>
+            </dl>
+        </div>
+    </div>
+
+    <div class="card" style="max-width: 600px;">
+        <div class="card-body">
+            <h5 class="card-title">Decision</h5>
+            <form th:action="@{/campaigns/scope-items/{id}/record-decision(id=${scopeItem.id})}" method="post">
+                <div class="mb-3">
+                    <label for="decision" class="form-label">Decision *</label>
+                    <select id="decision" name="decision" class="form-select" required>
+                        <option value="">— Select —</option>
+                        <option th:each="opt : ${decisionOptions}"
+                                th:value="${opt}"
+                                th:text="${#strings.toUpperCase(opt)}">OPTION</option>
+                    </select>
+                </div>
+                <div class="mb-3">
+                    <label for="comment" class="form-label">Comment (optional)</label>
+                    <textarea id="comment" name="comment" class="form-control" rows="3"
+                              placeholder="Reason for your decision..."></textarea>
+                </div>
+                <button type="submit" class="btn btn-primary">Submit Decision</button>
+            </form>
+        </div>
+    </div>
+</main>
+</body>
+</html>

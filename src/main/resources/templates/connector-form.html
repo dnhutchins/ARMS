@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="en"
+      th:replace="~{layout :: layout(~{::title}, ~{::main})}">
+<head>
+    <title th:text="${pageTitle != null ? pageTitle : 'Connector'} + ' — ARMS'">Connector</title>
+</head>
+<body>
+<main>
+    <h1 th:text="${pageTitle}">Connector</h1>
+
+    <form th:action="${action != null ? action : '/connectors'}" th:object="${connector}" method="post">
+        <input type="hidden" th:if="${connector.id != null}" name="id" th:value="${connector.id}"/>
+
+        <div class="mb-3">
+            <label class="form-label" for="name">Name *</label>
+            <input class="form-control" id="name" th:field="*{name}" required/>
+            <div class="text-danger" th:if="${#fields.hasErrors('name')}" th:errors="*{name}"></div>
+        </div>
+
+        <div class="row">
+            <div class="col-md-6 mb-3">
+                <label class="form-label" for="type">Type *</label>
+                <select class="form-select" id="type" th:field="*{type}" required>
+                    <option value="REST">REST API</option>
+                    <option value="GRAPH_API">Graph API</option>
+                    <option value="SCIM">SCIM</option>
+                    <option value="LDAP">LDAP</option>
+                    <option value="CUSTOM">Custom</option>
+                </select>
+            </div>
+            <div class="col-md-6 mb-3">
+                <label class="form-label" for="authMethod">Auth Method</label>
+                <select class="form-select" id="authMethod" th:field="*{authMethod}">
+                    <option value="BEARER">Bearer Token</option>
+                    <option value="BASIC">Basic Auth</option>
+                    <option value="API_KEY">API Key</option>
+                    <option value="OAUTH2">OAuth2</option>
+                </select>
+            </div>
+        </div>
+
+        <div class="mb-3">
+            <label class="form-label" for="baseUrl">Base URL</label>
+            <input class="form-control" id="baseUrl" th:field="*{baseUrl}" placeholder="https://api.example.com"/>
+        </div>
+
+        <div class="mb-3">
+            <label class="form-label" for="credentials">Credentials (JSON)</label>
+            <textarea class="form-control" id="credentials" th:field="*{credentials}" rows="3"
+                      placeholder='{"token": "your-token-here"}'></textarea>
+        </div>
+
+        <div class="mb-3">
+            <label class="form-label" for="config">Config (JSON)</label>
+            <textarea class="form-control" id="config" th:field="*{config}" rows="3"></textarea>
+        </div>
+
+        <div class="mb-3">
+            <label class="form-label" for="description">Description</label>
+            <textarea class="form-control" id="description" th:field="*{description}" rows="2"></textarea>
+        </div>
+
+        <button class="btn btn-primary" type="submit">Save</button>
+        <a class="btn btn-secondary" th:href="@{/connectors}">Cancel</a>
+    </form>
+</main>
+</body>
+</html>

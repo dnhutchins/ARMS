@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="en"
+      th:replace="~{layout :: layout(~{::title}, ~{::main})}">
+<head>
+    <title th:text="${pageTitle != null ? pageTitle : 'Campaign'} + ' — ARMS'">Campaign</title>
+</head>
+<body>
+<main>
+    <h1 th:text="${pageTitle}">Campaign</h1>
+
+    <form th:action="${action != null ? action : '/campaigns'}" th:object="${campaignForm}" method="post">
+        <input type="hidden" th:if="${campaignForm.id != null}" name="_method" value="put"/>
+        <input type="hidden" th:if="${campaignForm.id != null}" th:field="*{id}"/>
+
+        <div class="mb-3">
+            <label class="form-label" for="name">Name *</label>
+            <input class="form-control" id="name" th:field="*{name}" required/>
+            <div class="text-danger" th:if="${#fields.hasErrors('name')}" th:errors="*{name}"></div>
+        </div>
+
+        <div class="mb-3">
+            <label class="form-label" for="description">Description</label>
+            <textarea class="form-control" id="description" th:field="*{description}" rows="3"></textarea>
+        </div>
+
+        <div class="row">
+            <div class="col-md-6 mb-3">
+                <label class="form-label" for="campaignType">Campaign Type *</label>
+                <select class="form-select" id="campaignType" th:field="*{campaignType}" required>
+                    <option value="GROUP_ATTESTATION">Group Attestation</option>
+                    <option value="USER_ACCESS">User Access</option>
+                    <option value="SERVICE_SUBSCRIPTION">Service Subscription</option>
+                    <option value="CUSTOM">Custom</option>
+                </select>
+            </div>
+            <div class="col-md-6 mb-3">
+                <label class="form-label" for="certifierStrategy">Certifier Strategy</label>
+                <select class="form-select" id="certifierStrategy" th:field="*{certifierStrategy}">
+                    <option value="OWNER">Owner</option>
+                    <option value="MANAGER">Manager</option>
+                    <option value="SELF">Self</option>
+                    <option value="RANDOM">Random</option>
+                </select>
+            </div>
+        </div>
+
+        <div class="row">
+            <div class="col-md-6 mb-3">
+                <label class="form-label" for="interceptBehavior">Intercept Behavior</label>
+                <select class="form-select" id="interceptBehavior" th:field="*{interceptBehavior}">
+                    <option value="REQUIRE_COMPLETION">Require Completion</option>
+                    <option value="ALLOW_DEFERRAL">Allow Deferral</option>
+                    <option value="ADVISORY">Advisory</option>
+                </select>
+            </div>
+            <div class="col-md-6 mb-3">
+                <label class="form-label" for="defaultAction">Default Action</label>
+                <select class="form-select" id="defaultAction" th:field="*{defaultAction}">
+                    <option value="APPROVE">Approve</option>
+                    <option value="REVOKE">Revoke</option>
+                    <option value="ABSTAIN">Abstain</option>
+                </select>
+            </div>
+        </div>
+
+        <div class="mb-3">
+            <label class="form-label" for="connectorId">Connector</label>
+            <select class="form-select" id="connectorId" th:field="*{connectorId}">
+                <option value="">-- None --</option>
+                <option th:each="c : ${connectors}"
+                        th:value="${c.id.toString()}" th:text="${c.name}"
+                        th:selected="${campaignForm.connectorId != null && campaignForm.connectorId.equals(c.id.toString())}">
+                </option>
+            </select>
+        </div>
+
+        <div class="mb-3">
+            <label class="form-label" for="reminderIntervalDays">Reminder Interval (days)</label>
+            <input class="form-control" type="number" id="reminderIntervalDays" th:field="*{reminderIntervalDays}" min="1"/>
+        </div>
+
+        <div class="mb-3">
+            <label class="form-label" for="maxReminders">Max Reminders</label>
+            <input class="form-control" type="number" id="maxReminders" th:field="*{maxReminders}" min="0"/>
+        </div>
+
+        <button class="btn btn-primary" type="submit">Save</button>
+        <a class="btn btn-secondary" th:href="@{/campaigns}">Cancel</a>
+    </form>
+</main>
+</body>
+</html>

@@ -1,0 +1,714 @@
+================================================================================
+SARM: System for Attestation and Recertification Management
+EARLY DRAFT SPECIFICATION - Version 0.1 - For Discussion
+================================================================================
+
+Status:        Working Draft / Discussion Document
+Authors:       David Hutchins, University of Virginia
+               Kellen Murphy, University of Virginia
+               (additional authors anticipated)
+Date:          May 2026
+Distribution:  Unlimited, feedback welcomed
+
+
+ABSTRACT
+================================================================================
+
+This document is an early draft of a proposed interoperability specification
+for systems that perform attestation and recertification activities. SARM
+defines a common data model and a set of REST APIs that allow an Attestation
+Engine (AE) to discover items requiring attestation from any arbitrary
+Source System (SS), record certifier decisions, dispatch remediation, and signal
+pending attestation work to Identity Providers during authentication flows.
+
+This draft is intended to provoke discussion among the higher education and
+broader identity-management community. It is not a finished specification.
+Names, URIs, schemas, and protocol details will change.
+
+
+STATUS OF THIS MEMO
+================================================================================
+
+This document is a working draft circulated for community feedback. It does
+not have the status of a standard. The authors intend to gather input on
+whether such a standard is desired, what scope it should cover, and which
+standards body (IETF, OpenID Foundation, OASIS, Kantara) would be the most
+appropriate venue for formalization if community interest is sufficient.
+
+
+REQUIREMENTS LANGUAGE
+================================================================================
+
+The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD",
+"SHOULD NOT", "RECOMMENDED", "MAY", and "OPTIONAL" in this document are to
+be interpreted as described in [RFC2119], when, and only when, they appear
+in all capitals.
+
+
+--------------------------------------------------------------------------------
+1. INTRODUCTION
+--------------------------------------------------------------------------------
+
+1.1  Background
+
+Across institutions, attestation and recertification processes are
+implemented separately within each system that needs them. Managers
+re-certify access in one tool, group owners attest to membership in another,
+end users confirm service usage in a third, and so on. The mechanics of
+these processes, defining scope, assigning certifiers, recording decisions,
+escalating non-responders, and dispatching remediation, are essentially
+identical across all of them, yet each implementation is bespoke.
+
+[SCIM] (System for Cross-domain Identity Management) addresses a similar
+fragmentation in the identity provisioning space. Before SCIM, every
+identity provider and consumer implemented its own provisioning API; today,
+SCIM 2.0 is a widely adopted standard supported across major vendors.
+
+SARM proposes to do for attestation and recertification what SCIM did for
+provisioning: define a common data model and a set of protocol endpoints
+that any system can implement once.
+
+1.2  Scope
+
+This specification covers:
+
+  (a) A common JSON data model for scope items, decisions, certifiers,
+      and campaign metadata.
+  (b) A Scope Discovery API by which an Attestation Engine retrieves
+      items needing attestation from a Source System.
+  (c) A Decision Notification API by which an Attestation Engine
+      communicates certifier decisions back to a Source System.
+  (d) A Remediation Dispatch protocol for triggering downstream actions.
+  (e) An Intercept Check API by which an Identity Provider determines
+      whether an authenticating user has pending attestations.
+  (f) An Event/Webhook schema for outbound notifications of campaign
+      lifecycle events.
+
+Out of scope (for this draft):
+
+  - Campaign definition and scheduling (an Attestation Engine concern).
+  - Certifier user interfaces and notifications.
+  - Internal storage, audit log formats, or implementation details of
+    the Attestation Engine.
+
+1.3  Terminology
+
+ATTESTATION ENGINE (AE)
+    A system that defines, executes, and manages attestation campaigns.
+    Implements the consumer side of the Scope Discovery API and the
+    server side of the Intercept Check API.
+
+SOURCE SYSTEM (SS)
+    A system that owns subjects requiring periodic attestation
+    (e.g., a group manager, an entitlement store, a service registry).
+    Implements the producer side of the Scope Discovery API and
+    consumes Decision Notifications.
+
+IDENTITY PROVIDER (IdP)
+    A SAML, OIDC, or other authentication provider that may consume the
+    Intercept Check API during authentication flows.
+
+CERTIFIER
+    A person responsible for making an attestation decision about
+    a subject.
+
+SUBJECT
+    An entity being attested to (a user's entitlement, a group
+    membership, a service subscription, etc.).
+
+SCOPE ITEM
+    A single discrete unit needing attestation. The combination of
+    a Subject and the Certifier responsible for it.
+
+DECISION
+    The recorded outcome of an attestation for a Scope Item.
+
+CAMPAIGN
+    A logical grouping of attestation activity, typically with a
+    schedule and a defined population of Subjects.
+
+REMEDIATION
+    The downstream action that follows a non-approve decision
+    (e.g., removing access, decommissioning a group).
+
+
+--------------------------------------------------------------------------------
+2. ARCHITECTURE OVERVIEW
+--------------------------------------------------------------------------------
+
+The SARM architecture defines four primary interactions:
+
+  ┌─────────────────┐                  ┌─────────────────┐
+  │                 │ 1. Scope         │                 │
+  │   Attestation   │   Discovery      │   Source        │
+  │   Engine        │ ───────────────► │   System        │
+  │                 │ ◄─────────────── │                 │
+  │                 │   ScopeItems     │                 │
+  │                 │                  │                 │
+  │                 │ 2. Decision      │                 │
+  │                 │   Notification   │                 │
+  │                 │ ───────────────► │                 │
+  │                 │                  │                 │
+  │                 │ 3. Remediation   │                 │
+  │                 │   Dispatch       │                 │
+  │                 │ ───────────────► │                 │
+  └────────┬────────┘                  └─────────────────┘
+           │
+           │ 4. Intercept Check
+           │ ◄────────────────────────
+           │
+  ┌────────┴────────┐
+  │   Identity      │
+  │   Provider      │
+  └─────────────────┘
+
+
+--------------------------------------------------------------------------------
+3. DATA MODEL
+--------------------------------------------------------------------------------
+
+3.1  General Conventions
+
+All resources are represented as JSON objects. Every resource MUST include:
+
+  - "schemas": an array of schema URIs identifying the resource type.
+    The first entry identifies the core schema; subsequent entries
+    identify extension schemas.
+  - "id": a stable, opaque identifier unique within the issuing system.
+  - "meta": an object containing resource metadata (see §3.2).
+
+Resource representations follow conventions established by [SCIM]
+where applicable.
+
+3.2  Common "meta" Object
+
+  {
+    "resourceType": "ScopeItem",
+    "created": "2026-05-01T10:00:00Z",
+    "lastModified": "2026-05-01T10:00:00Z",
+    "version": "W/\"a330bc54f0671c9\"",
+    "location": "https://source.example.edu/sarm/v1/ScopeItems/abc-123"
+  }
+
+The "version" field, if present, MUST be an HTTP ETag value usable for
+conditional requests.
+
+3.3  ScopeItem Resource
+
+Schema URI: urn:ietf:params:sarm:schemas:core:1.0:ScopeItem
+
+A ScopeItem represents one discrete attestation task: a Certifier
+evaluating a Subject (and optionally a Resource the Subject relates to).
+
+Required fields:
+
+  subjectType         string   - Type of subject (e.g., "user_access",
+                                  "group_membership", "service_subscription").
+                                  Source Systems MAY define custom values.
+  subjectId           string   - Identifier of the subject in the Source
+                                  System.
+  subjectLabel        string   - Human-readable label for the subject.
+  certifierHint       string   - Suggested certifier (external ID).
+                                  The Attestation Engine MAY override.
+
+Optional fields:
+
+  resourceId          string   - Identifier of an associated resource
+                                  (e.g., the group containing the member).
+  resourceLabel       string   - Human-readable label for the resource.
+  contextData         object   - Additional metadata to display to the
+                                  certifier (last access time, role
+                                  description, justification, etc.).
+                                  Source Systems MAY include arbitrary
+                                  keys; AEs MUST NOT rely on specific
+                                  keys unless defined by an extension.
+  decisionOptions     array    - Suggested decision values (strings).
+                                  If absent, AE uses campaign defaults.
+
+Example:
+
+  {
+    "schemas": ["urn:ietf:params:sarm:schemas:core:1.0:ScopeItem"],
+    "id": "abc-123",
+    "meta": { "resourceType": "ScopeItem", "created": "..." },
+    "subjectType": "group_membership",
+    "subjectId": "user:jdoe",
+    "subjectLabel": "Jane Doe",
+    "resourceId": "group:app:enterprise:finance-readers",
+    "resourceLabel": "Finance Readers (Grouper)",
+    "certifierHint": "user:msmith",
+    "contextData": {
+      "memberSince": "2023-04-12",
+      "lastAccessAt": "2026-04-30T14:22:00Z",
+      "addedBy": "user:hradmin"
+    }
+  }
+
+3.4  Decision Resource
+
+Schema URI: urn:ietf:params:sarm:schemas:core:1.0:Decision
+
+A Decision records the outcome of attestation for a single ScopeItem.
+
+Required fields:
+
+  scopeItemId         string   - ID of the ScopeItem this Decision
+                                  applies to.
+  decision            string   - The decision value. Common values:
+                                  "approve", "revoke", "remove",
+                                  "defer", "abstain", "flag_for_review".
+                                  Decisions MAY define custom values
+                                  via an extension schema.
+  certifierId         string   - Identifier of the person who made
+                                  the decision.
+  decidedAt           string   - RFC3339 timestamp.
+  channel             string   - How the decision was made.
+                                  Defined values: "web", "email",
+                                  "intercept", "bulk", "default_action".
+
+Optional fields:
+
+  comment             string   - Free-text comment from the certifier.
+  campaignId          string   - Reference to the campaign that
+                                  produced this decision.
+  delegatedFrom       string   - If the certifier was acting on
+                                  behalf of another person.
+
+Example:
+
+  {
+    "schemas": ["urn:ietf:params:sarm:schemas:core:1.0:Decision"],
+    "id": "dec-xyz-789",
+    "meta": { "resourceType": "Decision", "created": "..." },
+    "scopeItemId": "abc-123",
+    "decision": "revoke",
+    "certifierId": "user:msmith",
+    "decidedAt": "2026-05-15T09:14:00Z",
+    "channel": "intercept",
+    "comment": "User changed roles last quarter."
+  }
+
+3.5  Certifier Resource (reference)
+
+In most cases, Certifiers are referenced by ID rather than expressed as
+full resources. When a Certifier resource representation is needed
+(e.g., in a directory listing), it SHOULD follow [SCIM] User schema
+conventions, with an additional SARM extension if needed.
+
+3.6  Campaign Resource (reference)
+
+Campaign definitions are owned by the Attestation Engine and are
+generally not exchanged via SARM. A minimal CampaignReference MAY be
+included in protocol messages:
+
+  {
+    "id": "campaign-2026-q2-grouper-attest",
+    "name": "Q2 2026 Grouper Group Attestation",
+    "dueDate": "2026-06-30T23:59:59Z"
+  }
+
+
+--------------------------------------------------------------------------------
+4. SCOPE DISCOVERY API
+--------------------------------------------------------------------------------
+
+The Source System exposes a Scope Discovery endpoint that the Attestation
+Engine queries to retrieve ScopeItems.
+
+4.1  Endpoint
+
+  GET {base_url}/sarm/v1/ScopeItems
+
+4.2  Query Parameters
+
+  filter        SCIM-style filter expression (see §4.4)
+  startIndex    1-based pagination index (default 1)
+  count         page size (default 100, max 1000)
+  attributes    comma-separated list of attributes to return
+
+4.3  Response
+
+  200 OK
+  Content-Type: application/scim+json
+
+  {
+    "schemas": ["urn:ietf:params:sarm:api:messages:1.0:ListResponse"],
+    "totalResults": 245,
+    "startIndex": 1,
+    "itemsPerPage": 100,
+    "Resources": [ <ScopeItem>, <ScopeItem>, ... ]
+  }
+
+4.4  Filtering
+
+Source Systems SHOULD support filtering. Filter syntax follows
+[SCIM] §3.4.2.2. Common filters:
+
+  subjectType eq "group_membership"
+  resourceId eq "group:app:finance-readers"
+  contextData.lastAccessAt lt "2025-01-01T00:00:00Z"
+
+4.5  Conformance Levels
+
+  LEVEL 1 (BASIC):  Return all ScopeItems. Pagination required.
+                    Filtering optional.
+  LEVEL 2 (FULL):   Filtering and attribute selection supported.
+  LEVEL 3 (PUSH):   Source System can push ScopeItem updates to AE
+                    via webhook (see §7).
+
+
+--------------------------------------------------------------------------------
+5. DECISION NOTIFICATION API
+--------------------------------------------------------------------------------
+
+The Attestation Engine notifies the Source System of recorded decisions.
+
+5.1  Endpoint
+
+  POST {base_url}/sarm/v1/Decisions
+
+5.2  Request Body
+
+A single Decision resource, or an array of Decisions for batch
+notification:
+
+  {
+    "schemas": ["urn:ietf:params:sarm:api:messages:1.0:BulkRequest"],
+    "Operations": [
+      { "method": "POST", "path": "/Decisions", "data": <Decision> },
+      { "method": "POST", "path": "/Decisions", "data": <Decision> }
+    ]
+  }
+
+5.3  Response
+
+  201 Created (single)
+  200 OK with BulkResponse (batch)
+
+5.4  Idempotency
+
+Source Systems MUST treat Decision notifications as idempotent based on
+the Decision's "id". Replaying a Decision notification MUST NOT cause
+the Source System to apply remediation twice.
+
+
+--------------------------------------------------------------------------------
+6. INTERCEPT CHECK API
+--------------------------------------------------------------------------------
+
+The Attestation Engine exposes an Intercept Check endpoint that Identity
+Providers query during authentication to determine whether to redirect
+the user to complete pending attestations.
+
+6.1  Endpoint
+
+  GET {base_url}/sarm/v1/Intercept/check
+
+6.2  Query Parameters
+
+  subject       Required. The authenticating principal's identifier.
+  audience      Optional. The SP/RP the user is authenticating to.
+                Allows the AE to scope its response to relevant
+                campaigns only.
+  context       Optional. Additional context (e.g., authentication
+                method, MFA status) as a JSON-encoded object.
+
+6.3  Response
+
+  200 OK
+  Content-Type: application/json
+
+  {
+    "hasPendingItems": true,
+    "itemCount": 3,
+    "campaigns": [
+      {
+        "campaignId": "campaign-2026-q2-grouper-attest",
+        "campaignName": "Q2 2026 Group Attestation",
+        "itemCount": 2,
+        "behavior": "allow_deferral",
+        "audienceRelevant": true,
+        "redirectUrl": "https://arms.example.edu/attest/intercept/abc"
+      }
+    ]
+  }
+
+6.4  Performance Requirements
+
+  - The Intercept Check endpoint MUST respond within 500ms at p99.
+  - Identity Providers SHOULD set a client-side timeout of 1000ms
+    or less.
+  - On timeout or error, the Identity Provider MUST fail open
+    (allow authentication to proceed without intercept).
+  - Response caching with a TTL of up to 60 seconds is RECOMMENDED.
+
+6.5  Behavior Values
+
+  "require_completion"  - User cannot proceed until all pending items
+                          for matching campaigns are decided.
+  "allow_deferral"      - User may defer; deferral cooldown applies.
+  "advisory"            - Informational only; no enforcement.
+
+
+--------------------------------------------------------------------------------
+7. EVENT / WEBHOOK SCHEMA
+--------------------------------------------------------------------------------
+
+SARM defines a common event schema for outbound notifications. Either
+party MAY emit events; consumers register webhook endpoints out-of-band.
+
+7.1  Event Envelope
+
+  {
+    "schemas": ["urn:ietf:params:sarm:api:messages:1.0:Event"],
+    "id": "evt-...",
+    "type": "decision.recorded",
+    "occurredAt": "2026-05-15T09:14:01Z",
+    "source": "https://arms.example.edu",
+    "data": { ... }
+  }
+
+7.2  Defined Event Types
+
+  scope.discovered          Source System emitted new ScopeItems.
+  campaign.started          A campaign run has begun.
+  campaign.completed        A campaign run has ended.
+  decision.recorded         A Decision was recorded.
+  decision.defaulted        Default action applied to non-responded item.
+  remediation.dispatched    Remediation sent to Source System.
+  remediation.confirmed     Source System confirmed remediation.
+
+7.3  Delivery
+
+Webhooks MUST be delivered with at-least-once semantics. Consumers MUST
+treat event IDs as idempotency keys.
+
+
+--------------------------------------------------------------------------------
+8. AUTHENTICATION
+--------------------------------------------------------------------------------
+
+SARM does not mandate a single authentication mechanism. Implementations
+SHOULD support at least one of:
+
+  - OAuth 2.0 Bearer Tokens [RFC6750]
+  - Mutual TLS [RFC8705]
+  - HTTP Basic Authentication over TLS (interop only; not recommended
+    for production)
+
+All endpoints MUST be served over TLS 1.2 or higher.
+
+
+--------------------------------------------------------------------------------
+9. EXTENSION MODEL
+--------------------------------------------------------------------------------
+
+SARM follows the [SCIM] extension pattern. Extensions are identified by
+their schema URI and included in the resource's "schemas" array. Extension
+data is placed in the resource under the schema URI as the key.
+
+Example: a Grouper-specific extension might define:
+
+  urn:ietf:params:sarm:schemas:extension:grouper:1.0:ScopeItem
+
+with fields like "stem", "privilegeType", etc. A ScopeItem using this
+extension would appear as:
+
+  {
+    "schemas": [
+      "urn:ietf:params:sarm:schemas:core:1.0:ScopeItem",
+      "urn:ietf:params:sarm:schemas:extension:grouper:1.0:ScopeItem"
+    ],
+    "id": "...",
+    "subjectType": "group_membership",
+    ...
+    "urn:ietf:params:sarm:schemas:extension:grouper:1.0:ScopeItem": {
+      "stem": "app:enterprise",
+      "privilegeType": "members"
+    }
+  }
+
+
+--------------------------------------------------------------------------------
+10. ERROR HANDLING
+--------------------------------------------------------------------------------
+
+Errors are returned as JSON objects conforming to:
+
+  {
+    "schemas": ["urn:ietf:params:sarm:api:messages:1.0:Error"],
+    "status": "400",
+    "scimType": "invalidFilter",
+    "detail": "Filter expression could not be parsed."
+  }
+
+Standard HTTP status codes apply. "scimType" values follow [SCIM]
+§3.12 where applicable.
+
+
+--------------------------------------------------------------------------------
+11. SECURITY CONSIDERATIONS
+--------------------------------------------------------------------------------
+
+11.1  Authentication and Authorization
+
+  All endpoints MUST be authenticated. Source Systems MUST authorize
+  ScopeItem requests according to the requesting AE's permission scope.
+  An AE MUST NOT be granted broader scope than necessary.
+
+11.2  Sensitive Data Exposure
+
+  ScopeItem.contextData MAY contain sensitive information (HR data, risk
+  signals, etc.). Source Systems MUST apply data minimization and
+  MUST honor the AE's "attributes" query parameter to limit response
+  payload.
+
+11.3  Intercept Check Privacy
+
+  The Intercept Check endpoint reveals information about an authenticating
+  user's attestation status. It MUST only be callable by trusted IdPs
+  and MUST NOT expose information beyond what the IdP needs to make an
+  intercept decision.
+
+11.4  Fail-Open Authentication
+
+  IdPs implementing the Intercept Check MUST fail open on error or
+  timeout. SARM is not part of the authentication trust chain, its
+  unavailability MUST NOT prevent users from authenticating.
+
+11.5  Replay Protection
+
+  Decision notifications and event deliveries MUST be idempotent.
+  Consumers MUST use the resource "id" or event "id" as the idempotency
+  key.
+
+
+--------------------------------------------------------------------------------
+12. OPEN QUESTIONS FOR DISCUSSION
+--------------------------------------------------------------------------------
+
+The following questions are explicitly open and intended to prompt
+community discussion:
+
+  Q1.  Is SCIM the right inspiration for the resource model, or would
+       a simpler/different model serve better?
+
+  Q2.  Should SARM define campaign management (scheduling, escalation,
+       certifier resolution) as part of the standard, or leave those
+       as Attestation Engine concerns?
+
+  Q3.  Should Decisions flow Engine→Source (push) or Source→Engine
+       (pull)? The current draft assumes push; pull may be simpler
+       for some integrations.
+
+  Q4.  Is a generic Intercept Check API a viable approach, or should
+       protocol-specific bindings (Shibboleth, Keycloak, OIDC) be
+       defined separately?
+
+  Q5.  Should the standard mandate a specific authentication mechanism,
+       or remain auth-agnostic?
+
+  Q6.  Where should this work be incubated, Internet2/InCommon working
+       group, REFEDS, OpenID Foundation, IETF, OASIS, Kantara?
+
+
+--------------------------------------------------------------------------------
+13. NORMATIVE REFERENCES
+--------------------------------------------------------------------------------
+
+  [RFC2119]   Bradner, S., "Key words for use in RFCs to Indicate
+              Requirement Levels", BCP 14, RFC 2119, March 1997.
+
+  [RFC3339]   Klyne, G. and C. Newman, "Date and Time on the Internet:
+              Timestamps", RFC 3339, July 2002.
+
+  [RFC6750]   Jones, M. and D. Hardt, "The OAuth 2.0 Authorization
+              Framework: Bearer Token Usage", RFC 6750, October 2012.
+
+  [RFC7643]   Hunt, P. et al., "System for Cross-domain Identity
+              Management: Core Schema", RFC 7643, September 2015.
+
+  [RFC7644]   Hunt, P. et al., "System for Cross-domain Identity
+              Management: Protocol", RFC 7644, September 2015.
+
+  [RFC8705]   Campbell, B. et al., "OAuth 2.0 Mutual-TLS Client
+              Authentication and Certificate-Bound Access Tokens",
+              RFC 8705, February 2020.
+
+  [SCIM]      Collectively: RFC 7642, RFC 7643, RFC 7644.
+
+
+--------------------------------------------------------------------------------
+APPENDIX A - ACKNOWLEDGEMENTS
+--------------------------------------------------------------------------------
+
+This draft is informed by extensive prior work in the identity and access
+governance community. The authors particularly acknowledge:
+
+  - The IETF SCIM working group, whose architectural model directly
+    influenced this draft.
+  - The InCommon Trusted Access Platform community (Internet2),
+    particularly the Grouper, Shibboleth, midPoint, and COmanage
+    project teams.
+  - Practitioners across higher education and beyond who have
+    independently built and maintained the ad-hoc attestation
+    systems that motivate this work.
+
+
+--------------------------------------------------------------------------------
+APPENDIX B - EXAMPLE END-TO-END FLOW
+--------------------------------------------------------------------------------
+
+The following non-normative example illustrates a complete SARM
+interaction for an annual Grouper group attestation campaign.
+
+Step 1: AE discovers scope from Grouper (Source System)
+
+  GET https://grouper.example.edu/sarm/v1/ScopeItems?
+      filter=subjectType eq "group_membership" and
+             contextData.stem eq "app:enterprise"
+
+  Response: list of ScopeItems, one per (group, member) pair.
+
+Step 2: AE assigns certifiers and notifies via email.
+        (No SARM interaction.)
+
+Step 3: User authenticates to a downstream SP. The IdP queries the AE:
+
+  GET https://arms.example.edu/sarm/v1/Intercept/check?
+      subject=msmith&audience=https://finance.example.edu
+
+  Response:
+  {
+    "hasPendingItems": true,
+    "itemCount": 5,
+    "campaigns": [{
+      "campaignId": "...",
+      "behavior": "allow_deferral",
+      "redirectUrl": "https://arms.example.edu/attest/intercept/abc"
+    }]
+  }
+
+Step 4: IdP redirects user to AE for attestation. User completes
+        decisions, AE redirects back to IdP, SAML flow resumes.
+
+Step 5: AE notifies Grouper of decisions:
+
+  POST https://grouper.example.edu/sarm/v1/Decisions
+  [
+    { "scopeItemId": "...", "decision": "approve", ... },
+    { "scopeItemId": "...", "decision": "remove", ... }
+  ]
+
+Step 6: Grouper applies remediation and emits events:
+
+  POST https://arms.example.edu/webhooks/sarm
+  {
+    "type": "remediation.confirmed",
+    "data": { "scopeItemId": "...", "appliedAt": "..." }
+  }
+
+
+================================================================================
+END OF DRAFT
+================================================================================

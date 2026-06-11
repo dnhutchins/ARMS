@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="en"
+      th:replace="~{layout :: layout(~{::title}, ~{::main})}">
+<head>
+    <title>Campaign — ARMS</title>
+</head>
+<body>
+<main>
+    <nav aria-label="breadcrumb">
+        <ol class="breadcrumb">
+            <li class="breadcrumb-item"><a th:href="@{/campaigns}">Campaigns</a></li>
+            <li class="breadcrumb-item active" th:text="${campaign.name}">Campaign</li>
+        </ol>
+    </nav>
+
+    <h1 th:text="${campaign.name}">Campaign</h1>
+    <p th:text="${campaign.description}" class="text-muted"></p>
+
+    <div class="row mb-4">
+        <div class="col-md-6">
+            <table class="table table-sm">
+                <tr><th>Type</th><td th:text="${campaign.campaignType.name()}">-</td></tr>
+                <tr><th>Strategy</th><td th:text="${campaign.certifierStrategy.name()}">-</td></tr>
+                <tr><th>Intercept</th><td th:text="${campaign.interceptBehavior.name()}">-</td></tr>
+                <tr><th>Default Action</th><td th:text="${campaign.defaultAction.name()}">-</td></tr>
+                <tr><th>Connector</th><td th:text="${campaign.connector != null ? campaign.connector.name : 'None'}">-</td></tr>
+                <tr><th>Status</th>
+                    <td><span class="badge" th:classappend="${campaign.active} ? 'bg-success' : 'bg-danger'"
+                              th:text="${campaign.active} ? 'Active' : 'Inactive'">Active</span></td>
+                </tr>
+            </table>
+        </div>
+    </div>
+
+    <div class="mb-3">
+        <a class="btn btn-success" th:href="@{/campaigns/{id}/start-run}(id=${campaign.id})}" role="button">
+            <i class="bi bi-play-circle"></i> Start Run
+        </a>
+        <a class="btn btn-outline-primary" th:href="@{/campaigns/{id}/edit}(id=${campaign.id})}" role="button">
+            <i class="bi bi-pencil"></i> Edit
+        </a>
+        <form th:action="@{/campaigns/{id}/delete}(id=${campaign.id})}" method="post" class="d-inline"
+              th:onsubmit="'return confirm(\'Soft delete this campaign?\')'">
+            <button class="btn btn-outline-danger" type="submit">
+                <i class="bi bi-trash"></i> Delete
+            </button>
+        </form>
+    </div>
+
+    <h2>Recent Runs</h2>
+    <table class="table table-sm table-striped">
+        <thead>
+        <tr>
+            <th>#</th>
+            <th>State</th>
+            <th>Total</th>
+            <th>Pending</th>
+            <th>Decided</th>
+            <th>Started</th>
+            <th>Actions</th>
+        </tr>
+        </thead>
+        <tbody>
+        <tr th:each="run : ${recentRuns}">
+            <td th:text="'#' + ${run.runNumber}">1</td>
+            <td><span class="badge bg-secondary" th:text="${run.state.name()}">pending</span></td>
+            <td th:text="${run.totalItems}">0</td>
+            <td th:text="${run.pendingItems}">0</td>
+            <td th:text="${run.decidedItems}">0</td>
+            <td th:text="${run.startedAt != null ? #temporals.format(run.startedAt, 'yyyy-MM-dd HH:mm') : '-'}">-</td>
+            <td>
+                <a class="btn btn-sm btn-outline-primary" th:href="@{/campaigns/{id}/runs/{runId}(id=${campaign.id}, runId=${run.id})}">View</a>
+            </td>
+        </tr>
+        <tr th:if="${#lists.isEmpty(recentRuns)}">
+            <td colspan="7" class="text-center text-muted">No runs yet.</td>
+        </tr>
+        </tbody>
+    </table>
+</main>
+</body>
+</html>
