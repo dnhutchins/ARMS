@@ -27,8 +27,8 @@
         <tbody>
         <tr th:each="connector : ${connectors}">
             <td th:text="${connector.name}">Connector</td>
-            <td th:text="${connector.type.name()}">REST</td>
-            <td th:text="${connector.authMethod.name()}">BEARER</td>
+            <td th:text="${connector.type}">REST</td>
+            <td th:text="${connector.authMethod}">BEARER</td>
             <td th:text="${connector.baseUrl}">-</td>
             <td>
                 <span class="badge" th:classappend="${connector.status.name() == 'ACTIVE'} ? 'bg-success' : 'bg-danger'"

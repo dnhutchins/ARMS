@@ -27,7 +27,9 @@ import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
+import org.springframework.web.filter.HiddenHttpMethodFilter;
 import org.springframework.security.config.annotation.web.configurers.HeadersConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -337,5 +339,18 @@ public class SecurityConfig {
         @SuppressWarnings("deprecation")
         PasswordEncoder encoder = org.springframework.security.crypto.password.NoOpPasswordEncoder.getInstance();
         return encoder;
+    }
+
+    /**
+     * Transforms POST _method=put/_method=delete hidden form fields into actual PUT/DELETE requests.
+     * Required because Thymeleaf forms use method="post" with a hidden _method field rather than
+     * native PUT/DELETE (browsers don't support those for form submissions).
+     */
+    @Bean
+    public FilterRegistrationBean<HiddenHttpMethodFilter> hiddenHttpMethodFilter() {
+        FilterRegistrationBean<HiddenHttpMethodFilter> bean = new FilterRegistrationBean<>();
+        bean.setFilter(new HiddenHttpMethodFilter());
+        bean.setOrder(0); // Run before the web UI security filter chain (Order 2)
+        return bean;
     }
 }
