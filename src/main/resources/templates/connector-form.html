@@ -31,7 +31,7 @@
 
                 <div class="mb-3">
                     <label class="form-label" for="name">Name *</label>
-                    <input class="form-control" id="name" th:field="*{name}" required style="max-width:400px;"/>
+                    <input class="form-control form-input-medium" id="name" th:field="*{name}" required/>
                     <div class="text-danger" th:if="${#fields.hasErrors('name')}" th:errors="*{name}"></div>
                 </div>
 
@@ -64,7 +64,7 @@
 
                 <div class="mb-3">
                     <label class="form-label" for="baseUrl">Base URL *</label>
-                    <input class="form-control" id="baseUrl" th:field="*{baseUrl}" required style="max-width:500px;"
+                    <input class="form-control form-input-wide" id="baseUrl" th:field="*{baseUrl}" required
                            placeholder="https://api.example.com"/>
                     <div class="text-danger" th:if="${#fields.hasErrors('baseUrl')}" th:errors="*{baseUrl}"></div>
                 </div>
@@ -82,7 +82,7 @@
 
                 <div class="mb-4">
                     <label class="form-label" for="description">Description</label>
-                    <textarea class="form-control" id="description" th:field="*{description}" rows="2" style="max-width:500px;"></textarea>
+                    <textarea class="form-control" id="description" th:field="*{description}" rows="2"></textarea>
                 </div>
 
                 <div class="d-flex gap-2">

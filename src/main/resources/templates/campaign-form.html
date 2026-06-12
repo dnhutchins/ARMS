@@ -27,13 +27,13 @@
 
                 <div class="mb-3">
                     <label class="form-label" for="name">Name *</label>
-                    <input class="form-control" id="name" th:field="*{name}" required style="max-width:400px;"/>
+                    <input class="form-control form-input-medium" id="name" th:field="*{name}" required/>
                     <div class="text-danger" th:if="${#fields.hasErrors('name')}" th:errors="*{name}"></div>
                 </div>
 
                 <div class="mb-3">
                     <label class="form-label" for="description">Description</label>
-                    <textarea class="form-control" id="description" th:field="*{description}" rows="3" style="max-width:500px;"></textarea>
+                    <textarea class="form-control" id="description" th:field="*{description}" rows="3"></textarea>
                 </div>
 
                 <div class="row g-3">
@@ -94,13 +94,13 @@
                     <div class="col-md-6">
                         <div class="mb-3">
                             <label class="form-label" for="reminderIntervalDays">Reminder Interval (days)</label>
-                            <input class="form-control" type="number" id="reminderIntervalDays" th:field="*{reminderIntervalDays}" min="1" style="max-width:200px;"/>
+                            <input class="form-control form-input-narrow" type="number" id="reminderIntervalDays" th:field="*{reminderIntervalDays}" min="1"/>
                         </div>
                     </div>
                     <div class="col-md-6">
                         <div class="mb-3">
                             <label class="form-label" for="maxReminders">Max Reminders</label>
-                            <input class="form-control" type="number" id="maxReminders" th:field="*{maxReminders}" min="0" style="max-width:200px;"/>
+                            <input class="form-control form-input-narrow" type="number" id="maxReminders" th:field="*{maxReminders}" min="0"/>
                         </div>
                     </div>
                 </div>

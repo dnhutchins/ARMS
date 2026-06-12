@@ -34,8 +34,7 @@
                     <div class="col-md-6">
                         <div class="mb-3">
                             <label class="form-label" for="username">Username *</label>
-                            <input class="form-control" id="username" th:field="*{username}" required
-                                   style="max-width:400px;"
+                            <input class="form-control form-input-medium" id="username" th:field="*{username}" required
                                    th:readonly="${user.id != null}"
                                    th:placeholder="${user.id != null} ? 'Read-only' : 'jdoe3'"/>
                             <div class="text-danger" th:errors="*{username}"></div>
@@ -45,8 +44,8 @@
                     <div class="col-md-6">
                         <div class="mb-3">
                             <label class="form-label" for="displayName">Display Name *</label>
-                            <input class="form-control" id="displayName" th:field="*{displayName}" required
-                                   style="max-width:400px;" placeholder="Jane Doe"/>
+                            <input class="form-control form-input-medium" id="displayName" th:field="*{displayName}" required
+                                   placeholder="Jane Doe"/>
                             <div class="text-danger" th:errors="*{displayName}"></div>
                         </div>
                     </div>
@@ -54,8 +53,8 @@
 
                 <div class="mb-3">
                     <label class="form-label" for="email">Email</label>
-                    <input class="form-control" id="email" th:field="*{email}"
-                           style="max-width:400px;" type="email" placeholder="jdoe@virginia.edu"/>
+                    <input class="form-control form-input-medium" id="email" th:field="*{email}"
+                           type="email" placeholder="jdoe@virginia.edu"/>
                     <div class="text-danger" th:errors="*{email}"></div>
                 </div>
 
@@ -63,8 +62,8 @@
                 <div th:if="${user.id == null}">
                     <div class="mb-4">
                         <label class="form-label" for="password">Password *</label>
-                        <input class="form-control" id="password" th:field="*{password}" required
-                               style="max-width:400px;" type="password" placeholder="At least 4 characters"/>
+                        <input class="form-control form-input-medium" id="password" th:field="*{password}" required
+                               type="password" placeholder="At least 4 characters"/>
                         <div class="text-danger" th:errors="*{password}"></div>
                     </div>
                 </div>
@@ -134,17 +133,15 @@
                     <div class="col-md-6">
                         <div class="mb-3">
                             <label class="form-label" for="newPassword">New Password *</label>
-                            <input class="form-control" id="newPassword" name="newPassword"
-                                   type="password" style="max-width:400px;"
-                                   placeholder="At least 4 characters" required/>
+                            <input class="form-control form-input-medium" id="newPassword" name="newPassword"
+                                   type="password" placeholder="At least 4 characters" required/>
                         </div>
                     </div>
                     <div class="col-md-6">
                         <div class="mb-3">
                             <label class="form-label" for="confirmPassword">Confirm Password *</label>
-                            <input class="form-control" id="confirmPassword" name="confirmPassword"
-                                   type="password" style="max-width:400px;"
-                                   placeholder="Re-enter password" required/>
+                            <input class="form-control form-input-medium" id="confirmPassword" name="confirmPassword"
+                                   type="password" placeholder="Re-enter password" required/>
                         </div>
                     </div>
                 </div>

@@ -49,11 +49,11 @@
                                   th:text="${connector.status.name()}">ACTIVE</span>
                         </td>
                         <td>
-                            <div class="d-flex gap-2">
+                            <div class="d-flex gap-2 flex-nowrap">
                                 <a class="btn-arms btn-arms-outline btn-sm" th:href="@{/connectors/{id}(id=${connector.id})}">
                                     <i class="bi bi-pencil"></i> Edit
                                 </a>
-                                <form th:action="@{/connectors/{id}(id=${connector.id})}" method="post" class="d-inline"
+                                <form th:action="@{/connectors/{id}(id=${connector.id})}" method="post" class="d-flex flex-nowrap"
                                       th:onsubmit="'return confirm(\'Delete this connector?\')'">
                                     <input type="hidden" name="_method" value="delete"/>
                                     <button class="btn-arms btn-arms-danger btn-sm" type="submit">

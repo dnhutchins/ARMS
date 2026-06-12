@@ -9,9 +9,11 @@ It automates the workflow of creating campaign runs, assigning certifiers, colle
 
 - **Java 17** (LTS) with **Spring Boot 3.2.x** (MVC + REST)
 - **Spring Data JPA** with **PostgreSQL 16**
-- **Spring Security** with form-login (web UI) + JWT/OAuth2 (API)
-- **Thymeleaf** for HTML templates
+- **Spring Security** with form-login (web UI) + HMAC-SHA256 JWT (API)
+- **Thymeleaf** for HTML templates (27 templates)
 - **Lombok** to reduce boilerplate
+- **Redis** for caching (Intercept Check API, disabled in dev)
+- **Flyway** for database migrations
 - **Docker / Docker Swarm** for containerized deployment
 - **Maven** for build management
 
@@ -81,56 +83,91 @@ docker service logs arms_arms
 
 ## API Endpoints
 
+### REST API (`/arms/api/v1/`)
+
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | `/` | Home page (MVC) |
-| GET | `/dashboard` | Dashboard page |
-| GET | `/api/campaigns` | List campaigns |
-| POST | `/api/campaigns` | Create campaign |
-| GET | `/api/campaigns/{id}` | Get campaign |
-| PUT | `/api/campaigns/{id}` | Update campaign |
-| DELETE | `/api/campaigns/{id}` | Soft delete campaign |
-| POST | `/api/campaigns/{id}/start` | Start a run |
-| GET | `/api/connectors` | List connectors |
-| POST | `/api/connectors` | Register connector |
-| GET | `/api/runs/{id}` | Get run details |
-| GET | `/api/runs/{id}/scope-items` | List scope items |
-| POST | `/api/decisions` | Record a decision |
-| POST | `/api/attest/bulk` | Bulk attestation |
-| GET | `/actuator/health` | Health check |
+| GET | `/arms/api/v1/campaigns` | List all active campaigns |
+| POST | `/arms/api/v1/campaigns` | Create a new campaign (admin) |
+| GET | `/arms/api/v1/campaigns/{id}` | Get campaign by ID |
+| PUT | `/arms/api/v1/campaigns/{id}` | Update campaign (admin) |
+| POST | `/arms/api/v1/campaigns/{id}/runs` | Start a new run |
+| POST | `/arms/api/v1/campaigns/{id}/runs/{runId}/activate` | Activate a pending run (admin) |
+| POST | `/arms/api/v1/campaigns/{id}/runs/{runId}/close` | Close a run |
+| GET | `/arms/api/v1/runs/{id}` | Get run details |
+| GET | `/arms/api/v1/runs/{id}/scope-items` | List scope items for a run |
+| GET | `/arms/api/v1/runs/{id}/decisions` | List decisions for a run |
+| GET | `/arms/api/v1/runs/{id}/report` | Full run report |
+| GET | `/arms/api/v1/scope-items/{id}` | Get a scope item (ETag supported) |
+| POST | `/arms/api/v1/scope-items/{id}/decisions` | Record a decision |
+| GET | `/arms/api/v1/scope-items/{id}/decisions` | Get decision history |
+| GET | `/arms/api/v1/intercept/check` | Intercept check (public, IdP-facing) |
+| GET | `/arms/api/v1/intercept/health` | Intercept health check |
+| GET | `/arms/api/v1/connectors` | List all connectors |
+| POST | `/arms/api/v1/connectors` | Register a connector (admin) |
+| GET | `/arms/api/v1/connectors/{id}/test` | Test connector connectivity (admin) |
 
-## MVC Pages
+### Web UI Pages
 
-| Path | Description |
-|------|-------------|
-| `/` | Home page |
-| `/dashboard` | Dashboard with stats |
-| `/campaigns` | Campaign list |
-| `/campaigns/new` | Create campaign form |
-| `/campaigns/{id}` | Campaign detail |
-| `/campaigns/{id}/edit` | Edit campaign form |
-| `/campaigns/{id}/start` | Start run form |
-| `/connectors` | Connector list |
-| `/connectors/new` | Register connector form |
-| `/runs/{id}` | Run detail |
-| `/runs/{id}/scope-items` | Scope items list |
-| `/attest/bulk` | Bulk attestation page |
+| Path | Description | Auth Required |
+|------|-------------|---------------|
+| `/` | Home page | No |
+| `/login` | Login page | No |
+| `/dashboard` | Dashboard with stats | Yes |
+| `/campaigns` | Campaign list | Yes |
+| `/campaigns/new` | Create campaign form | Admin |
+| `/campaigns/{id}` | Campaign detail + run history | Yes |
+| `/campaigns/{id}/form` | Edit campaign form | Admin |
+| `/campaigns/{id}/start-run` | Start new run form | Admin/Campaign Manager |
+| `/campaigns/{id}/runs/{runId}/close` | Close run confirmation | Admin/Campaign Manager |
+| `/campaigns/runs/{id}` | Run detail with scope items | Yes |
+| `/campaigns/scope-items/{id}` | Scope item detail | Yes |
+| `/campaigns/scope-items/{id}/decision-form` | Decision form | Yes |
+| `/connectors` | Connector list | Yes |
+| `/connectors/new` | Register connector form | Admin |
+| `/connectors/{id}` | Edit connector form | Admin |
+| `/attest` | Pending items (certifier) | Yes |
+| `/attest/bulk` | Bulk attestation | Admin/Certifier |
+| `/attest/intercept/{campaignId}` | Intercept decision screen | Yes |
+| `/intercept/list` | All pending intercept items | Yes |
+| `/admin/campaigns` | Admin campaign list | Admin |
+| `/admin/campaigns/{id}/runs` | Admin campaign run history | Admin |
+| `/admin/runs/{id}/report` | Single-pane-of-glass run report | Admin |
+| `/admin/audit` | Searchable audit log | Auditor |
+| `/admin/users` | User management | Admin |
+| `/admin/users/new` | Create user form | Admin |
+| `/admin/users/{id}/edit` | Edit user form | Admin |
+| `/admin/users/{id}/toggle` | Toggle user enabled | Admin |
+| `/admin/users/{id}/password` | Reset user password | Admin |
+| `DELETE /admin/users/{id}` | Soft delete user | Admin |
 
 ## Environment Variables
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `SPRING_PROFILES_ACTIVE` | `dev` | Active Spring profile |
+| `SPRING_PROFILES_ACTIVE` | `dev` | Active Spring profile (`dev` or `prod`) |
 | `DB_HOST` | `localhost` | PostgreSQL host |
 | `DB_PORT` | `5432` | PostgreSQL port |
 | `DB_NAME` | `arms` | Database name |
 | `DB_USERNAME` | `arms` | Database username |
 | `DB_PASSWORD` | `arms` | Database password |
-| `ARMS_JWT_SECRET` | *(required)* | JWT signing secret |
+| `DB_POOL_SIZE` | `20` | HikariCP max pool size (prod only) |
+| `ARMS_JWT_SECRET` | *(dev default)* | JWT HMAC signing secret |
 | `ARMS_CORS_ORIGINS` | `http://localhost:3000` | Allowed CORS origins |
-| `ARMS_RATE_LIMIT_ENABLED` | `true` | Enable rate limiting |
+| `ARMS_RATE_LIMIT_ENABLED` | `true` | Enable rate limiting (prod only) |
 | `ARMS_RATE_LIMIT_RPM` | `60` | Requests per minute |
 | `THYMELEAF_CACHE` | `false` (dev) | Enable Thymeleaf cache |
+| `REDIS_HOST` | `localhost` | Redis host (prod only) |
+| `REDIS_PORT` | `6379` | Redis port (prod only) |
+
+## Default Login
+
+On first startup in prod, a default admin user is seeded:
+
+- **Username**: `admin`
+- **Password**: `admin`
+
+Change the password immediately after first login via the admin UI.
 
 ## License
 
