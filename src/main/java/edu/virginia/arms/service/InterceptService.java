@@ -95,7 +95,7 @@ public class InterceptService {
                     .campaignId(campaignId)
                     .campaignName(campaign.getName())
                     .itemCount(items.size())
-                    .behavior(campaign.getInterceptBehavior())
+                    .behavior(campaign.getInterceptBehavior() != null ? campaign.getInterceptBehavior().name() : null)
                     .audienceRelevant(audienceRelevant)
                     .redirectUrl("/attest/intercept/" + campaignId)
                     .build());

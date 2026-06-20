@@ -2,7 +2,7 @@
 <html xmlns:th="http://www.thymeleaf.org" lang="en"
       th:replace="~{layout :: layout(~{::title}, ~{::main})}">
 <head>
-    <title th:text="${pageTitle != null ? pageTitle : 'Connector'} + ' — ARMS'">Connector</title>
+    <title th:text="${pageTitle} + ' — ARMS'">Connector — ARMS</title>
 </head>
 <body>
 <main th:with="currentPage='connector-form'">
@@ -18,76 +18,83 @@
 
     <div class="arms-card" style="max-width:720px;">
         <div class="arms-card-header">
-            <h3 class="arms-card-title"><i class="bi bi-gear"></i> Connector Configuration</h3>
+            <h3 class="arms-card-title"><i class="bi bi-plug"></i> Connector Configuration</h3>
         </div>
         <div class="arms-card-body">
-            <!-- Flash messages -->
-            <div th:if="${message}" class="alert-arms alert-arms-success mb-3" th:text="${message}"></div>
-            <div th:if="${error}" class="alert-arms alert-arms-danger mb-3" th:text="${error}"></div>
-
             <form th:action="${action != null ? action : '/connectors'}" th:object="${connector}" method="post">
-                <input type="hidden" th:if="${connector.id != null}" name="id" th:value="${connector.id}"/>
-                <input type="hidden" th:if="${method != null}" name="_method" th:value="${method}"/>
+                <input type="hidden" th:if="${method == 'put'}" name="_method" value="put"/>
+                <input type="hidden" th:if="${method == 'put'}" th:field="*{id}"/>
+                <input type="hidden" name="type" value="SARM_SOURCE"/>
 
                 <div class="mb-3">
                     <label class="form-label" for="name">Name *</label>
-                    <input class="form-control form-input-medium" id="name" th:field="*{name}" required/>
+                    <input class="form-control" id="name" th:field="*{name}" required
+                           placeholder="My SARM Source System"/>
                     <div class="text-danger" th:if="${#fields.hasErrors('name')}" th:errors="*{name}"></div>
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label" for="description">Description</label>
+                    <input class="form-control" id="description" th:field="*{description}"
+                           placeholder="Brief description of this connector"/>
+                    <div class="text-danger" th:if="${#fields.hasErrors('description')}" th:errors="*{description}"></div>
                 </div>
 
                 <div class="row g-3">
                     <div class="col-md-6">
                         <div class="mb-3">
-                            <label class="form-label" for="type">Type *</label>
-                            <select class="form-select" id="type" th:field="*{type}" required>
-                                <option value="REST">REST API</option>
-                                <option value="GRAPH_API">Graph API</option>
-                                <option value="SCIM">SCIM</option>
-                                <option value="LDAP">LDAP</option>
-                                <option value="CUSTOM">Custom</option>
-                            </select>
-                            <div class="text-danger" th:if="${#fields.hasErrors('type')}" th:errors="*{type}"></div>
+                            <label class="form-label" for="baseUrl">Base URL *</label>
+                            <input class="form-control" id="baseUrl" th:field="*{baseUrl}" required
+                                   placeholder="https://api.example.com"/>
+                            <div class="text-danger" th:if="${#fields.hasErrors('baseUrl')}" th:errors="*{baseUrl}"></div>
                         </div>
                     </div>
                     <div class="col-md-6">
                         <div class="mb-3">
-                            <label class="form-label" for="authMethod">Auth Method</label>
-                            <select class="form-select" id="authMethod" th:field="*{authMethod}">
-                                <option value="BEARER">Bearer Token</option>
-                                <option value="BASIC">Basic Auth</option>
-                                <option value="API_KEY">API Key</option>
-                                <option value="OAUTH2">OAuth2</option>
+                            <label class="form-label" for="authMethod">Authentication Method *</label>
+                            <select class="form-select" id="authMethod" th:field="*{authMethod}" required>
+                                <option th:each="entry : ${AUTH_METHOD_LABELS}"
+                                        th:value="${entry.key}"
+                                        th:text="${entry.value}"
+                                        th:selected="${entry.key == #strings.toUpperCase(connector.authMethod)}">Bearer Token</option>
                             </select>
+                            <div class="text-danger" th:if="${#fields.hasErrors('authMethod')}" th:errors="*{authMethod}"></div>
                         </div>
                     </div>
                 </div>
 
                 <div class="mb-3">
-                    <label class="form-label" for="baseUrl">Base URL *</label>
-                    <input class="form-control form-input-wide" id="baseUrl" th:field="*{baseUrl}" required
-                           placeholder="https://api.example.com"/>
-                    <div class="text-danger" th:if="${#fields.hasErrors('baseUrl')}" th:errors="*{baseUrl}"></div>
-                </div>
-
-                <div class="mb-3">
                     <label class="form-label" for="credentials">Credentials (JSON)</label>
-                    <textarea class="form-control" id="credentials" th:field="*{credentials}" rows="3"
-                              placeholder='{"token": "your-token-here"}' style="font-family:monospace;"></textarea>
+                    <textarea class="form-control font-monospace" id="credentials" th:field="*{credentials}"
+                              rows="4" placeholder='{"token": "your-api-token"}'></textarea>
+                    <div class="form-text">JSON object with authentication credentials</div>
+                    <div class="text-danger" th:if="${#fields.hasErrors('credentials')}" th:errors="*{credentials}"></div>
                 </div>
 
                 <div class="mb-3">
-                    <label class="form-label" for="config">Config (JSON)</label>
-                    <textarea class="form-control" id="config" th:field="*{config}" rows="3" style="font-family:monospace;"></textarea>
+                    <label class="form-label" for="config">Configuration (JSON)</label>
+                    <textarea class="form-control font-monospace" id="config" th:field="*{config}"
+                              rows="4" placeholder='{}'></textarea>
+                    <div class="form-text">Additional connector configuration</div>
+                    <div class="text-danger" th:if="${#fields.hasErrors('config')}" th:errors="*{config}"></div>
                 </div>
 
-                <div class="mb-4">
-                    <label class="form-label" for="description">Description</label>
-                    <textarea class="form-control" id="description" th:field="*{description}" rows="2"></textarea>
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <div class="mb-3">
+                            <label class="form-label" for="status">Status</label>
+                            <select class="form-select" id="status" th:field="*{status}">
+                                <option value="ACTIVE">Active</option>
+                                <option value="INACTIVE">Inactive</option>
+                                <option value="ERROR">Error</option>
+                            </select>
+                        </div>
+                    </div>
                 </div>
 
-                <div class="d-flex gap-2">
-                    <button class="btn-arms btn-arms-orange" type="submit">
-                        <i class="bi bi-check-lg"></i> Save
+                <div class="d-flex gap-2 mt-4">
+                    <button class="btn-arms btn-arms-primary" type="submit">
+                        <i class="bi bi-check-lg"></i> <span th:text="${method == 'put'} ? 'Update' : 'Register'">Save</span>
                     </button>
                     <a class="btn-arms btn-arms-outline" th:href="@{/connectors}">Cancel</a>
                 </div>

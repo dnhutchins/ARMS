@@ -1,14 +1,19 @@
 package edu.virginia.arms.entity;
 
+import edu.virginia.arms.entity.CertifierSourceConnector;
+import edu.virginia.arms.entity.EmailConnector;
+import edu.virginia.arms.entity.SarmSourceConnector;
+import edu.virginia.arms.entity.enums.CampaignType;
+import edu.virginia.arms.entity.enums.CertifierStrategy;
+import edu.virginia.arms.entity.enums.DefaultAction;
+import edu.virginia.arms.entity.enums.InterceptBehavior;
+import edu.virginia.arms.entity.enums.RemediationPolicy;
 import jakarta.persistence.*;
 import lombok.*;
 import org.hibernate.annotations.JdbcTypeCode;
-import org.hibernate.annotations.Type;
 import org.hibernate.type.SqlTypes;
 
-import java.time.DayOfWeek;
 import java.time.LocalDate;
-import java.time.LocalTime;
 import java.util.*;
 
 /**
@@ -32,48 +37,86 @@ public class Campaign extends BaseEntity {
     /**
      * Type of campaign: group_attestation, user_access, service_subscription, custom
      */
+    @Enumerated(EnumType.STRING)
     @Column(name = "campaign_type", nullable = false, length = 50)
-    private String campaignType;
+    private CampaignType campaignType;
 
     /**
-     * Source system connector to pull scope items from.
+     * Remediation policy — what to do when certifiers don't respond or give negative decisions.
      */
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "connector_id")
-    private Connector connector;
+    @Enumerated(EnumType.STRING)
+    @Column(name = "remediation_policy", length = 50)
+    @Builder.Default
+    private RemediationPolicy remediationPolicy = RemediationPolicy.NONE;
 
     /**
-     * How often this campaign recurs. null = one-time.
+     * Campaign start date.
      */
-    @Column(name = "recurrence")
-    private String recurrence;
+    @Column(name = "start_date")
+    private LocalDate startDate;
 
     /**
-     * For recurring campaigns: day of week or day of month.
+     * Campaign end date.
      */
-    @Column(name = "recurrence_day")
-    private String recurrenceDay;
+    @Column(name = "end_date")
+    private LocalDate endDate;
+
+    /**
+     * Next scheduled run date for this campaign (used by scheduled tasks).
+     */
+    @Column(name = "next_run_date")
+    private LocalDate nextRunDate;
+
+    /**
+     * Whether to auto-assign certifiers when scope items are discovered.
+     */
+    @Column(name = "auto_assign")
+    @Builder.Default
+    private Boolean autoAssign = false;
+
+    /**
+     * Whether to include subordinate organizations in scope.
+     */
+    @Column(name = "include_subordinate_orgs")
+    @Builder.Default
+    private Boolean includeSubordinateOrgs = false;
+
+    /**
+     * Email template name or content for notification emails.
+     */
+    @Column(name = "email_template", length = 500)
+    private String emailTemplate;
+
+    /**
+     * Campaign status: DRAFT, ACTIVE, COMPLETED, ARCHIVED.
+     */
+    @Column(name = "status", length = 20)
+    @Builder.Default
+    private String status = "DRAFT";
 
     /**
      * Default certifier assignment strategy: owner, manager, self, random
      */
+    @Enumerated(EnumType.STRING)
     @Column(name = "certifier_strategy", nullable = false, length = 50)
     @Builder.Default
-    private String certifierStrategy = "owner";
+    private CertifierStrategy certifierStrategy = CertifierStrategy.OWNER;
 
     /**
      * Intercept behavior: require_completion, allow_deferral, advisory
      */
+    @Enumerated(EnumType.STRING)
     @Column(name = "intercept_behavior", nullable = false, length = 50)
     @Builder.Default
-    private String interceptBehavior = "advisory";
+    private InterceptBehavior interceptBehavior = InterceptBehavior.ADVISORY;
 
     /**
      * Default action when certifier doesn't respond: approve, revoke, abstain
      */
+    @Enumerated(EnumType.STRING)
     @Column(name = "default_action", nullable = false, length = 50)
     @Builder.Default
-    private String defaultAction = "abstain";
+    private DefaultAction defaultAction = DefaultAction.ABSTAIN;
 
     /**
      * Number of days before default action is applied.
@@ -97,16 +140,17 @@ public class Campaign extends BaseEntity {
     @Builder.Default
     private Map<String, Object> contextData = new HashMap<>();
 
+    /**
+     * Connected SARM source system for scope item retrieval.
+     */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "sarm_source_connector_id")
+    private SarmSourceConnector sarmSourceConnector;
+
     @OneToMany(mappedBy = "campaign", cascade = CascadeType.ALL, orphanRemoval = true)
     @OrderBy("startedAt DESC")
     @Builder.Default
     private List<CampaignRun> runs = new ArrayList<>();
-
-    /**
-     * Next scheduled run date (for recurring campaigns).
-     */
-    @Column(name = "next_run_date")
-    private LocalDate nextRunDate;
 
     @Column(name = "is_active", nullable = false)
     @Builder.Default
@@ -117,5 +161,8 @@ public class Campaign extends BaseEntity {
         if (contextData == null) contextData = new HashMap<>();
         if (runs == null) runs = new ArrayList<>();
         if (active == null) active = true;
+        if (status == null) status = "DRAFT";
+        if (autoAssign == null) autoAssign = false;
+        if (includeSubordinateOrgs == null) includeSubordinateOrgs = false;
     }
 }

@@ -27,7 +27,6 @@ public class DecisionService {
     private final DecisionRepository decisionRepository;
     private final CommunicationLogRepository communicationLogRepository;
     private final RemediationDispatchRepository remediationDispatchRepository;
-    private final ConnectorService connectorService;
     private final AuditService auditService;
 
     /**
@@ -123,10 +122,12 @@ public class DecisionService {
         try {
             CampaignRun run = scopeItem.getCampaignRun();
             Campaign campaign = run.getCampaign();
-            Connector connector = campaign.getConnector();
 
-            if (connector == null) {
-                log.warn("No connector for campaign {}, cannot dispatch remediation", campaign.getId());
+            // Remediation target is now obtained from campaign contextData
+            // (previously came from the SARM source connector's base URL)
+            String target = (String) campaign.getContextData().get("remediation_target");
+            if (target == null || target.isBlank()) {
+                log.warn("No remediation target configured for campaign {}, skipping remediation dispatch", campaign.getId());
                 return;
             }
 
@@ -134,7 +135,7 @@ public class DecisionService {
                     .scopeItemId(scopeItem.getId())
                     .campaignRunId(run.getId())
                     .triggeringDecision(decision.getDecision())
-                    .target(connector.getBaseUrl())
+                    .target(target)
                     .action(decision.getDecision())
                     .status("pending")
                     .build();

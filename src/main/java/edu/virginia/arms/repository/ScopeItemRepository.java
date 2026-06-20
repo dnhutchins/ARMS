@@ -58,4 +58,12 @@ public interface ScopeItemRepository extends JpaRepository<ScopeItem, UUID> {
     @Query("SELECT COUNT(si) FROM ScopeItem si WHERE si.status = 'pending' AND si.deletedAt IS NULL " +
            "AND si.dueDate IS NOT NULL AND si.dueDate <= :now")
     long countOverdueItems(@Param("now") java.time.Instant now);
+
+    @Query("SELECT si FROM ScopeItem si WHERE si.campaign.id = :campaignId AND si.deletedAt IS NULL")
+    List<ScopeItem> findByCampaignId(@Param("campaignId") UUID campaignId);
+
+    @Query("SELECT COUNT(si) FROM ScopeItem si WHERE si.campaign.id = :campaignId AND si.deletedAt IS NULL")
+    long countByCampaignId(@Param("campaignId") UUID campaignId);
+
+    Optional<ScopeItem> findBySourceIdAndDeletedAtIsNull(@Param("sourceId") String sourceId);
 }

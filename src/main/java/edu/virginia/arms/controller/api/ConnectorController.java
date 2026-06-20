@@ -1,7 +1,7 @@
 package edu.virginia.arms.controller.api;
 
 import edu.virginia.arms.dto.request.ConnectorCreateRequest;
-import edu.virginia.arms.entity.Connector;
+import edu.virginia.arms.entity.SarmSourceConnector;
 import edu.virginia.arms.service.ConnectorService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -27,24 +27,24 @@ public class ConnectorController {
 
     private final ConnectorService connectorService;
 
-    @Operation(summary = "List all connectors")
+    @Operation(summary = "List all SARM source connectors")
     @GetMapping
-    public List<Connector> listConnectors() {
-        return connectorService.listConnectors();
+    public List<SarmSourceConnector> listConnectors() {
+        return connectorService.listSarmSourceConnectors();
     }
 
-    @Operation(summary = "Create a new connector")
+    @Operation(summary = "Register a new SARM source connector")
     @PreAuthorize("hasRole('ADMIN')")
     @PostMapping
-    public ResponseEntity<Connector> createConnector(@Valid @RequestBody ConnectorCreateRequest request) {
-        Connector connector = connectorService.registerConnector(request);
+    public ResponseEntity<SarmSourceConnector> createConnector(@Valid @RequestBody ConnectorCreateRequest request) {
+        SarmSourceConnector connector = connectorService.registerConnector(request);
         return ResponseEntity.status(HttpStatus.CREATED).body(connector);
     }
 
     @Operation(summary = "Test a connector's connectivity")
     @PreAuthorize("hasRole('ADMIN')")
     @GetMapping("/{id}/test")
-    public Connector testConnector(@PathVariable UUID id) {
+    public SarmSourceConnector testConnector(@PathVariable UUID id) {
         return connectorService.testConnector(id);
     }
 }

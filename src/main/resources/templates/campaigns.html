@@ -26,9 +26,8 @@
                     <tr>
                         <th>Campaign</th>
                         <th>Type</th>
-                        <th>Connector</th>
-                        <th>Strategy</th>
                         <th>Status</th>
+                        <th>Strategy</th>
                         <th class="text-center">Runs</th>
                         <th>Created</th>
                         <th style="width:180px;">Actions</th>
@@ -44,28 +43,30 @@
                         <td>
                             <span class="badge-arms badge-arms-info" th:text="${campaign.campaignType}">GROUP_ATTESTATION</span>
                         </td>
-                        <td th:text="${campaign.connector != null ? campaign.connector.name : '—'}">—</td>
-                        <td th:text="${campaign.certifierStrategy}">OWNER</td>
                         <td>
                             <span class="badge-arms"
-                                  th:classappend="${campaign.active} ? 'badge-arms-active' : 'badge-arms-inactive'"
-                                  th:text="${campaign.active} ? 'Active' : 'Inactive'">Active</span>
+                                  th:classappend="${campaign.status.equals('ACTIVE') ? 'badge-arms-active' : (campaign.status.equals('DRAFT') ? 'badge-arms-pending' : 'badge-arms-info')}"
+                                  th:text="${campaign.status}">DRAFT</span>
                         </td>
+                        <td th:text="${campaign.certifierStrategy}">OWNER</td>
                         <td class="text-center" th:text="${#lists.size(campaign.runs)}">0</td>
                         <td th:text="${campaign.createdAt != null ? #temporals.format(campaign.createdAt, 'MMM dd, yyyy') : '-'}">-</td>
                         <td>
                             <div class="d-flex gap-2">
+                                <a class="btn-arms btn-arms-outline btn-sm" th:href="@{/campaigns/{id}/manage-items(id=${campaign.id})}">
+                                    <i class="bi bi-box-seam"></i> Manage Items In Scope
+                                </a>
                                 <a class="btn-arms btn-arms-outline btn-sm" th:href="@{/campaigns/{id}(id=${campaign.id})}">
                                     <i class="bi bi-eye"></i> View
                                 </a>
-                                <a class="btn-arms btn-arms-outline btn-sm" th:href="@{/campaigns/{id}/edit(id=${campaign.id})}">
+                                <a class="btn-arms btn-arms-outline btn-sm" th:href="@{/campaigns/{id}/form(id=${campaign.id})}">
                                     <i class="bi bi-pencil"></i> Edit
                                 </a>
                             </div>
                         </td>
                     </tr>
                     <tr th:if="${campaigns == null or #lists.isEmpty(campaigns)}">
-                        <td colspan="8">
+                        <td colspan="7">
                             <div class="empty-state">
                                 <i class="bi bi-folder2-open"></i>
                                 <p>No campaigns found. Create your first campaign to begin.</p>

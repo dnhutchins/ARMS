@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="en"
+      th:replace="~{layout :: layout(~{::title}, ~{::main})}">
+<head>
+    <title>Discover Scope Items - ARMS</title>
+</head>
+<body>
+<main th:with="currentPage='connectors'">
+    <div class="arms-breadcrumb">
+        <a th:href="@{/campaigns}">Campaigns</a>
+        <span class="arms-breadcrumb-sep">/</span>
+        <a th:href="@{/campaigns/{id}(id=${campaignId})}" th:text="${campaignName}">Campaign</a>
+        <span class="arms-breadcrumb-sep">/</span>
+        <span class="arms-breadcrumb-current">Discover Scope Items</span>
+    </div>
+
+    <div class="d-flex justify-content-between align-items-start mb-3">
+        <div>
+            <h1>Discover Scope Items</h1>
+            <p class="page-header-text mb-0">Select connectors and scopes to discover.</p>
+        </div>
+        <a class="btn-arms btn-arms-outline" th:href="@{/campaigns/{id}(id=${campaignId})}">
+            <i class="bi bi-arrow-left"></i> Back to Campaign
+        </a>
+    </div>
+
+    <div th:if="${message}" class="alert-arms alert-arms-success" role="alert">
+        <i class="bi bi-check-circle-fill"></i> <span th:text="${message}">Success</span>
+    </div>
+    <div th:if="${error}" class="alert-arms alert-arms-danger" role="alert">
+        <i class="bi bi-exclamation-triangle-fill"></i> <span th:text="${error}">Error</span>
+    </div>
+
+    <div class="arms-card mb-4">
+        <div class="arms-card-header">
+            <h2 class="arms-card-title">Campaign</h2>
+        </div>
+        <div class="arms-card-body">
+            <div class="arms-dl">
+                <dt>Name</dt>
+                <dd th:text="${campaignName}">Campaign Name</dd>
+                <dt>Type</dt>
+                <dd><span class="badge-arms badge-arms-info" th:text="${campaignType}">TYPE</span></dd>
+            </div>
+        </div>
+    </div>
+
+    <div class="arms-card">
+        <div class="arms-card-header">
+            <h2 class="arms-card-title">Connectors &amp; Scopes</h2>
+        </div>
+        <div class="arms-card-body">
+            <form th:action="@{/connectors/campaign-discover}" method="post">
+                <input type="hidden" name="campaignId" th:value="${campaignId}"/>
+
+                <div th:if="${#lists.isEmpty(connectors)}" class="alert alert-info">
+                    <i class="bi bi-info-circle"></i> No connectors configured.
+                    <a th:href="@{/connectors}">Configure a connector</a> first.
+                </div>
+
+                <div th:each="connector : ${connectors}" class="connector-block mb-3 p-3 border rounded">
+                    <div class="d-flex align-items-center mb-2">
+                        <input class="form-check-input mt-0" type="checkbox"
+                               th:id="'conn-' + ${connector.id}"
+                               name="connectorIds" th:value="${connector.id}"
+                               onchange="toggleScopes(this, 'scopes-' + ${connector.id})"/>
+                        <label class="form-check-label fw-semibold ms-2"
+                               th:for="'conn-' + ${connector.id}"
+                               th:text="${connector.name}">Connector</label>
+                        <span class="badge-arms badge-arms-info ms-2"
+                              th:text="${connector.connectorType}">TYPE</span>
+                    </div>
+
+                    <div th:id="'scopes-' + ${connector.id}" class="ms-4 scopes-panel" style="display:none;">
+                        <div class="mb-2">
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox"
+                                       id="select-all-{{connector.id}}"
+                                       name="_selectAll" th:value="${connector.id}"
+                                       onchange="toggleAllScopes(this, 'scope-list-' + ${connector.id})"/>
+                                <label class="form-check-label" for="select-all-{{connector.id}}">
+                                    Select All Scopes
+                                </label>
+                            </div>
+                        </div>
+                        <div th:id="'scope-list-' + ${connector.id}">
+                            <div class="form-check" th:each="scope : ${connector.scopes}">
+                                <input class="form-check-input" type="checkbox"
+                                       th:id="'scope-' + ${connector.id} + '-' + ${scope}"
+                                       name="scopes" th:value="${scope}"/>
+                                <label class="form-check-label"
+                                       th:for="'scope-' + ${connector.id} + '-' + ${scope}"
+                                       th:text="${scope}">scope</label>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="mt-3">
+                    <button type="submit" class="btn-arms btn-arms-primary">
+                        <i class="bi bi-search"></i> Discover
+                    </button>
+                    <a class="btn-arms btn-arms-outline" th:href="@{/campaigns/{id}(id=${campaignId})}">Cancel</a>
+                </div>
+            </form>
+        </div>
+    </div>
+</main>
+
+<script>
+function toggleScopes(checkbox, panelId) {
+    var panel = document.getElementById(panelId);
+    if (panel) {
+        panel.style.display = checkbox.checked ? 'block' : 'none';
+    }
+}
+function toggleAllScopes(master, listId) {
+    var list = document.getElementById(listId);
+    if (list) {
+        var checkboxes = list.querySelectorAll('input[type="checkbox"]');
+        checkboxes.forEach(function(cb) {
+            cb.checked = master.checked;
+        });
+    }
+}
+</script>
+</body>
+</html>

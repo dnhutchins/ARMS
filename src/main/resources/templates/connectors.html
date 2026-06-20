@@ -2,20 +2,34 @@
 <html xmlns:th="http://www.thymeleaf.org" lang="en"
       th:replace="~{layout :: layout(~{::title}, ~{::main})}">
 <head>
-    <title>Connectors — ARMS</title>
+    <title th:text="${pageTitle} + ' — ARMS'">Connectors — ARMS</title>
 </head>
 <body>
 <main th:with="currentPage='connectors'">
     <div class="page-header">
-        <div class="d-flex justify-content-between align-items-start">
-            <div>
-                <h1>Connectors</h1>
-                <p class="page-header-text">Registered source system connectors</p>
-            </div>
-            <a class="btn-arms btn-arms-orange" th:href="@{/connectors/new}">
-                <i class="bi bi-plus-lg"></i> Register Connector
-            </a>
-        </div>
+        <h1>Connectors</h1>
+        <p class="page-header-text">Manage source system connectors for identity and attestation integration</p>
+    </div>
+
+    <div th:if="${message}" class="alert-arms alert-arms-success" role="alert">
+        <i class="bi bi-check-circle-fill"></i>
+        <span th:text="${message}">Success</span>
+        <a class="ms-auto" style="cursor:pointer" onclick="this.parentElement.remove()">
+            <i class="bi bi-x"></i>
+        </a>
+    </div>
+    <div th:if="${error}" class="alert-arms alert-arms-danger" role="alert">
+        <i class="bi bi-exclamation-triangle-fill"></i>
+        <span th:text="${error}">Error</span>
+        <a class="ms-auto" style="cursor:pointer" onclick="this.parentElement.remove()">
+            <i class="bi bi-x"></i>
+        </a>
+    </div>
+
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <a href="/connectors/new/type-select" class="btn-arms btn-arms-primary">
+            <i class="bi bi-plus-circle me-1"></i>New Connector
+        </a>
     </div>
 
     <div class="arms-card">
@@ -25,50 +39,59 @@
                     <tr>
                         <th>Name</th>
                         <th>Type</th>
-                        <th>Auth Method</th>
-                        <th>Base URL</th>
+                        <th>Description</th>
+                        <th>Primary</th>
+                        <th>Secondary</th>
                         <th>Status</th>
-                        <th style="width:140px;">Actions</th>
+                        <th>Actions</th>
                     </tr>
                 </thead>
                 <tbody>
-                    <tr th:each="connector : ${connectors}">
+                    <tr th:each="c : ${connectors}">
                         <td>
-                            <a th:href="@{/connectors/{id}(id=${connector.id})}"
-                               style="color:var(--uva-blue);text-decoration:none;font-weight:600;"
-                               th:text="${connector.name}">Connector</a>
-                        </td>
-                        <td><span class="badge-arms badge-arms-info" th:text="${connector.type}">REST</span></td>
-                        <td th:text="${connector.authMethod}">BEARER</td>
-                        <td>
-                            <code th:text="${connector.baseUrl}" style="font-size:0.8125rem;">-</code>
+                            <i class="bi" th:class="${CONNECTOR_TYPE_ICONS[c.connectorType] ?: 'bi-plug'}"></i>
+                            <a th:href="@{'/connectors/' + ${c.id} + '/edit?type=' + ${c.connectorType}}"
+                               th:text="${c.name}" class="text-decoration-none" style="color:var(--uva-blue);"></a>
                         </td>
                         <td>
                             <span class="badge-arms"
-                                  th:classappend="${connector.status.name() == 'ACTIVE'} ? 'badge-arms-active' : 'badge-arms-inactive'"
-                                  th:text="${connector.status.name()}">ACTIVE</span>
+                                  th:classappend="${CONNECTOR_TYPE_BADGES[c.connectorType]}"
+                                  th:text="${c.displayType}"></span>
+                        </td>
+                        <td class="text-muted" th:text="${c.description}"></td>
+                        <td th:text="${c.detailField1}"></td>
+                        <td th:text="${c.detailField2}"></td>
+                        <td>
+                            <span class="badge-arms"
+                                  th:classappend="${c.active} ? 'badge-arms-active' : 'badge-arms-inactive'"
+                                  th:text="${c.active} ? 'Active' : 'Inactive'"></span>
                         </td>
                         <td>
-                            <div class="d-flex gap-2 flex-nowrap">
-                                <a class="btn-arms btn-arms-outline btn-sm" th:href="@{/connectors/{id}(id=${connector.id})}">
-                                    <i class="bi bi-pencil"></i> Edit
+                            <div class="btn-group btn-group-sm">
+                                <a th:href="@{'/connectors/' + ${c.id} + '/edit?type=' + ${c.connectorType}}"
+                                   class="btn btn-outline-primary btn-sm" title="Edit">
+                                    <i class="bi bi-pencil"></i>
                                 </a>
-                                <form th:action="@{/connectors/{id}(id=${connector.id})}" method="post" class="d-flex flex-nowrap"
-                                      th:onsubmit="'return confirm(\'Delete this connector?\')'">
-                                    <input type="hidden" name="_method" value="delete"/>
-                                    <button class="btn-arms btn-arms-danger btn-sm" type="submit">
+                                <a th:href="@{'/connectors/' + ${c.id} + '/test?type=' + ${c.connectorType}}"
+                                   class="btn btn-outline-info btn-sm" title="Test">
+                                    <i class="bi bi-activity"></i>
+                                </a>
+                                <form th:action="@{'/connectors/' + ${c.id}}" method="post" class="d-inline">
+                                    <input type="hidden" name="_method" value="DELETE"/>
+                                    <input type="hidden" name="type" th:value="${c.connectorType}"/>
+                                    <button type="submit" class="btn btn-outline-danger btn-sm"
+                                            title="Delete"
+                                            th:onclick="'return confirm(\'Delete connector ' + @{${c.name}} + '?\');'">
                                         <i class="bi bi-trash"></i>
                                     </button>
                                 </form>
                             </div>
                         </td>
                     </tr>
-                    <tr th:if="${connectors == null or #lists.isEmpty(connectors)}">
-                        <td colspan="6">
-                            <div class="empty-state">
-                                <i class="bi bi-plug"></i>
-                                <p>No connectors registered. Register a source system connector to begin.</p>
-                            </div>
+                    <tr th:if="${#lists.isEmpty(connectors)}">
+                        <td colspan="7" class="text-center text-muted py-4">
+                            <i class="bi bi-plug d-block fs-3 mb-2"></i>
+                            No connectors configured. Click "New Connector" to get started.
                         </td>
                     </tr>
                 </tbody>

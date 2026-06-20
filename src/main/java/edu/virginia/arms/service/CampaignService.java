@@ -4,15 +4,18 @@ import edu.virginia.arms.dto.request.CampaignCreateRequest;
 import edu.virginia.arms.dto.request.CampaignUpdateRequest;
 import edu.virginia.arms.dto.request.DecisionRequest;
 import edu.virginia.arms.dto.response.DecisionResponse;
+import edu.virginia.arms.dto.response.SarmScopeItem;
 import edu.virginia.arms.entity.Campaign;
 import edu.virginia.arms.entity.CampaignRun;
-import edu.virginia.arms.entity.Connector;
 import edu.virginia.arms.entity.Decision;
 import edu.virginia.arms.entity.ScopeItem;
+import edu.virginia.arms.entity.enums.DefaultAction;
 import edu.virginia.arms.repository.CampaignRepository;
 import edu.virginia.arms.repository.CampaignRunRepository;
 import edu.virginia.arms.repository.DecisionRepository;
+import edu.virginia.arms.repository.SarmSourceConnectorRepository;
 import edu.virginia.arms.repository.ScopeItemRepository;
+import edu.virginia.arms.exception.ResourceNotFoundException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
@@ -38,8 +41,9 @@ public class CampaignService {
     private final CampaignRunRepository campaignRunRepository;
     private final ScopeItemRepository scopeItemRepository;
     private final DecisionRepository decisionRepository;
-    private final ConnectorService connectorService;
     private final AuditService auditService;
+    private final SarmSourceConnectorRepository sarmSourceConnectorRepository;
+    private final ConnectorService connectorService;
 
     @Transactional
     public Campaign createCampaign(CampaignCreateRequest request) {
@@ -47,20 +51,26 @@ public class CampaignService {
                 .name(request.getName())
                 .description(request.getDescription())
                 .campaignType(request.getCampaignType())
-                .recurrence(request.getRecurrence())
-                .recurrenceDay(request.getRecurrenceDay())
                 .certifierStrategy(request.getCertifierStrategy())
                 .interceptBehavior(request.getInterceptBehavior())
-                .defaultAction(request.getDefaultAction())
+                .remediationPolicy(request.getRemediationPolicy())
+                .defaultAction(request.getDefaultAction() != null ? DefaultAction.valueOf(request.getDefaultAction()) : null)
                 .reminderIntervalDays(request.getReminderIntervalDays())
                 .maxReminders(request.getMaxReminders())
                 .contextData(request.getContextData())
                 .active(true)
+                .startDate(request.getStartDate())
+                .endDate(request.getEndDate())
+                .autoAssign(request.getAutoAssign())
+                .includeSubordinateOrgs(request.getIncludeSubordinateOrgs())
+                .emailTemplate(request.getEmailTemplate())
+                .status(request.getStatus() != null ? request.getStatus() : "draft")
                 .build();
 
-        if (request.getConnectorId() != null) {
-            Connector connector = connectorService.getConnector(UUID.fromString(request.getConnectorId()));
-            campaign.setConnector(connector);
+        if (request.getSarmSourceConnectorId() != null) {
+            campaign.setSarmSourceConnector(
+                    sarmSourceConnectorRepository.findById(request.getSarmSourceConnectorId())
+                            .orElseThrow(() -> new ResourceNotFoundException("SARM Source Connector", request.getSarmSourceConnectorId().toString())));
         }
 
         campaign = campaignRepository.save(campaign);
@@ -85,16 +95,53 @@ public class CampaignService {
         Campaign campaign = getCampaign(id);
         campaign.setName(request.getName());
         campaign.setDescription(request.getDescription());
-        campaign.setCampaignType(request.getCampaignType());
-        campaign.setCertifierStrategy(request.getCertifierStrategy());
-        campaign.setInterceptBehavior(request.getInterceptBehavior());
-        campaign.setDefaultAction(request.getDefaultAction());
-        campaign.setReminderIntervalDays(request.getReminderIntervalDays());
-        campaign.setMaxReminders(request.getMaxReminders());
-        if (request.getConnectorId() != null) {
-            Connector connector = connectorService.getConnector(UUID.fromString(request.getConnectorId()));
-            campaign.setConnector(connector);
+        if (request.getCampaignType() != null) {
+            campaign.setCampaignType(request.getCampaignType());
         }
+        if (request.getCertifierStrategy() != null) {
+            campaign.setCertifierStrategy(request.getCertifierStrategy());
+        }
+        if (request.getInterceptBehavior() != null) {
+            campaign.setInterceptBehavior(request.getInterceptBehavior());
+        }
+        if (request.getRemediationPolicy() != null) {
+            campaign.setRemediationPolicy(request.getRemediationPolicy());
+        }
+        if (request.getDefaultAction() != null) {
+            campaign.setDefaultAction(DefaultAction.valueOf(request.getDefaultAction()));
+        }
+        if (request.getReminderIntervalDays() != null) {
+            campaign.setReminderIntervalDays(request.getReminderIntervalDays());
+        }
+        if (request.getMaxReminders() != null) {
+            campaign.setMaxReminders(request.getMaxReminders());
+        }
+        if (request.getStartDate() != null) {
+            campaign.setStartDate(request.getStartDate());
+        }
+        if (request.getEndDate() != null) {
+            campaign.setEndDate(request.getEndDate());
+        }
+        if (request.getAutoAssign() != null) {
+            campaign.setAutoAssign(request.getAutoAssign());
+        }
+        if (request.getIncludeSubordinateOrgs() != null) {
+            campaign.setIncludeSubordinateOrgs(request.getIncludeSubordinateOrgs());
+        }
+        if (request.getEmailTemplate() != null) {
+            campaign.setEmailTemplate(request.getEmailTemplate());
+        }
+        if (request.getStatus() != null) {
+            campaign.setStatus(request.getStatus());
+        }
+        if (request.getSarmSourceConnectorId() != null) {
+            campaign.setSarmSourceConnector(
+                    sarmSourceConnectorRepository.findById(request.getSarmSourceConnectorId())
+                            .orElseThrow(() -> new ResourceNotFoundException("SARM Source Connector", request.getSarmSourceConnectorId().toString())));
+        } else {
+            campaign.setSarmSourceConnector(null);
+        }
+
         campaign = campaignRepository.save(campaign);
         log.info("Updated campaign: {}", campaign.getName());
         return campaign;
@@ -240,30 +287,33 @@ public class CampaignService {
     }
 
     /**
-     * Discovers scope items from the campaign's connected source system.
-     * This is where the AE queries the Source System per SARM spec §4.
+     * Discovers scope items for a campaign run.
+     * Scope items are provided by external systems via API calls to the AE,
+     * not through connector relationships on the Campaign entity.
      */
     private void discoverScopeItems(CampaignRun run) {
-        Campaign campaign = run.getCampaign();
-        Connector connector = campaign.getConnector();
-        if (connector == null) {
-            log.warn("No connector configured for campaign {}, skipping scope discovery", campaign.getId());
-            return;
-        }
+        // Scope items are now discovered via API calls to the AE,
+        // not through a connector relationship on the Campaign.
+        // The totalItems will be set when scope items are received.
+        log.info("Scope discovery for run {} — waiting for external scope item submissions", run.getId());
+    }
 
-        try {
-            List<ScopeItem> items = connectorService.discoverScopeItems(connector, campaign);
-            items.forEach(item -> {
-                item.setCampaignRun(run);
-                item = scopeItemRepository.save(item);
-                run.getScopeItems().add(item);
-            });
-            run.setTotalItems(items.size());
-            campaignRunRepository.save(run);
-            log.info("Discovered {} scope items for run {}", items.size(), run.getId());
-        } catch (Exception e) {
-            log.error("Failed to discover scope items for run {}: {}", run.getId(), e.getMessage());
-            // Don't fail the run — scope discovery is best-effort
+    /**
+     * Fetch scope items from the campaign's connected SARM source for review.
+     */
+    public List<SarmScopeItem> fetchScopeItemsForCampaign(UUID campaignId) {
+        Campaign campaign = getCampaign(campaignId);
+        if (campaign.getSarmSourceConnector() == null) {
+            throw new IllegalStateException("No SARM source connector configured for this campaign. Edit the campaign to configure one first.");
         }
+        return connectorService.fetchScopeItemsForCampaign(campaignId);
+    }
+
+    /**
+     * Confirm and persist scope items previously fetched for review.
+     */
+    @Transactional
+    public int confirmScopeItems(UUID campaignId, List<SarmScopeItem> sarmItems) {
+        return connectorService.confirmScopeItems(campaignId, sarmItems);
     }
 }

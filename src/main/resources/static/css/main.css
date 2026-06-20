@@ -305,7 +305,7 @@ h4, .h4 { font-size: 1.0625rem; }
 
 .page-content {
     padding: 1.75rem 2rem 3rem;
-    max-width: 1200px;
+    /*max-width: 1200px;*/
 }
 
 /* Page header */

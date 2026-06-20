@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="en"
+      th:replace="~{layout :: layout(~{::title}, ~{::main})}">
+<head>
+    <title th:text="${pageTitle} + ' — ARMS'">Email Connector — ARMS</title>
+</head>
+<body>
+<main th:with="currentPage='connector-form'">
+    <div class="arms-breadcrumb">
+        <a th:href="@{/connectors}">Connectors</a>
+        <span class="arms-breadcrumb-sep">/</span>
+        <span class="arms-breadcrumb-current" th:text="${pageTitle}">Email Connector</span>
+    </div>
+
+    <div class="page-header">
+        <h1 th:text="${pageTitle}">Email (SMTP) Connector</h1>
+    </div>
+
+    <div th:if="${error}" class="alert-arms alert-arms-danger" role="alert">
+        <i class="bi bi-exclamation-triangle-fill"></i>
+        <span th:text="${error}">Error</span>
+        <a class="ms-auto" style="cursor:pointer" onclick="this.parentElement.remove()">
+            <i class="bi bi-x"></i>
+        </a>
+    </div>
+
+    <div class="arms-card" style="max-width:720px;">
+        <div class="arms-card-header">
+            <h3 class="arms-card-title"><i class="bi bi-envelope"></i> SMTP Configuration</h3>
+        </div>
+        <div class="arms-card-body">
+            <form th:action="${action != null ? action : '/connectors/email'}" th:method="${method != null ? method : 'post'}" th:object="${connector}" method="post">
+                <div class="mb-3">
+                    <label for="name" class="form-label">Name <span class="text-danger">*</span></label>
+                    <input type="text" class="form-control" id="name" th:field="*{name}" required
+                           placeholder="e.g., Production SMTP"/>
+                    <div class="form-text">A unique name for this connector.</div>
+                </div>
+
+                <div class="mb-3">
+                    <label for="description" class="form-label">Description</label>
+                    <textarea class="form-control" id="description" th:field="*{description}" rows="2"
+                              placeholder="Describe this connector's purpose."></textarea>
+                </div>
+
+                <div class="mb-3">
+                    <label for="smtpHost" class="form-label">SMTP Host <span class="text-danger">*</span></label>
+                    <input type="text" class="form-control" id="smtpHost" th:field="*{smtpHost}" required
+                           placeholder="e.g., smtp.virginia.edu"/>
+                </div>
+
+                <div class="row mb-3">
+                    <div class="col-md-4">
+                        <label for="smtpPort" class="form-label">SMTP Port</label>
+                        <input type="number" class="form-control" id="smtpPort" th:field="*{smtpPort}"
+                               placeholder="587" min="1" max="65535"/>
+                    </div>
+                    <div class="col-md-4 d-flex align-items-end">
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" id="smtpTls" th:field="*{smtpTls}"/>
+                            <label class="form-check-label" for="smtpTls">Enable TLS</label>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="row mb-3">
+                    <div class="col-md-6">
+                        <label for="fromAddress" class="form-label">From Address <span class="text-danger">*</span></label>
+                        <input type="email" class="form-control" id="fromAddress" th:field="*{fromAddress}" required
+                               placeholder="noreply@virginia.edu"/>
+                    </div>
+                    <div class="col-md-6">
+                        <label for="fromName" class="form-label">From Name</label>
+                        <input type="text" class="form-control" id="fromName" th:field="*{fromName}"
+                               placeholder="ARMS Notifications"/>
+                    </div>
+                </div>
+
+                <hr/>
+                <h5 class="mb-3">SMTP Credentials</h5>
+
+                <div class="row mb-3">
+                    <div class="col-md-6">
+                        <label for="username" class="form-label">Username</label>
+                        <input type="text" class="form-control" id="username" th:field="*{username}"
+                               placeholder="smtp-username"/>
+                    </div>
+                    <div class="col-md-6">
+                        <label for="passwordEncrypted" class="form-label">Password</label>
+                        <input type="password" class="form-control" id="passwordEncrypted"
+                               th:field="*{passwordEncrypted}" placeholder="smtp-password"/>
+                    </div>
+                </div>
+
+                <div class="mb-3">
+                    <label for="status" class="form-label">Status</label>
+                    <select class="form-select" id="status" th:field="*{status}">
+                        <option value="ACTIVE">Active</option>
+                        <option value="INACTIVE">Inactive</option>
+                    </select>
+                </div>
+
+                <div class="d-flex gap-2">
+                    <button type="submit" class="btn-arms btn-arms-primary">
+                        <i class="bi bi-check-lg me-1"></i>Save Connector
+                    </button>
+                    <a th:href="@{/connectors}" class="btn-arms btn-arms-outline">Cancel</a>
+                </div>
+            </form>
+        </div>
+    </div>
+</main>
+</body>
+</html>

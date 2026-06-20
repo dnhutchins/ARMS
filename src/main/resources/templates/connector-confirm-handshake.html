@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="en"
+      th:replace="~{layout :: layout(~{::title}, ~{::main})}">
+<head>
+    <title>Confirm Handshake — ARMS</title>
+</head>
+<body>
+<main th:with="currentPage='connector-form'">
+    <div class="arms-breadcrumb">
+        <a th:href="@{/connectors}">Connectors</a>
+        <span class="arms-breadcrumb-sep">/</span>
+        <span class="arms-breadcrumb-current">Confirm Handshake</span>
+    </div>
+
+    <div class="page-header">
+        <h1>Confirm Handshake — <span th:text="${connector.name}">Connector</span></h1>
+    </div>
+
+    <div th:if="${error}" class="alert alert-danger" role="alert">
+        <i class="bi bi-exclamation-triangle"></i> <span th:text="${error}">Error message</span>
+    </div>
+
+    <div class="arms-card" style="max-width:720px;">
+        <div class="arms-card-header">
+            <h3 class="arms-card-title"><i class="bi bi-plug-circle-check"></i> Source System Capabilities</h3>
+        </div>
+        <div class="arms-card-body">
+            <dl class="arms-dl mb-4">
+                <dt>Conformance Level</dt>
+                <dd th:text="${'Level ' + (handshakeResponse['conformanceLevel'] ?: '1')}">Level 1</dd>
+
+                <dt>Supports Async Processing</dt>
+                <dd th:text="${handshakeResponse['supportsAsync'] ? 'Yes' : 'No'}">No</dd>
+
+                <dt>Supports Conditional GET</dt>
+                <dd th:text="${handshakeResponse['supportsConditionalGet'] ? 'Yes' : 'No'}">No</dd>
+
+                <dt>Event Types</dt>
+                <dd>
+                    <span th:if="${handshakeResponse['events'] != null and !#lists.isEmpty(handshakeResponse['events'])}">
+                        <span th:each="evt,iter : ${handshakeResponse['events']}"
+                              class="badge-arms badge-arms-info me-1" th:text="${evt}">event</span>
+                    </span>
+                    <span th:unless="${handshakeResponse['events'] != null and !#lists.isEmpty(handshakeResponse['events'])}">
+                        None declared
+                    </span>
+                </dd>
+
+                <dt>Signing</dt>
+                <dd th:with="signing=${handshakeResponse['signing']}">
+                    <span th:if="${signing != null}">
+                        Signs: <span th:text="${signing.signs ? 'Yes' : 'No'}">No</span><br>
+                        Requires Peer Signatures: <span th:text="${signing.requiresPeerSignatures ? 'Yes' : 'No'}">No</span><br>
+                        Algorithms: <span th:text="${#strings.arrayJoin(signing.algorithms, ', ')}">—</span>
+                    </span>
+                    <span th:unless="${signing != null}">Not configured</span>
+                </dd>
+            </dl>
+
+            <form th:action="@{/connectors/{id}/confirm-handshake(id=${connector.id})}" method="post">
+                <div class="d-flex gap-2">
+                    <button class="btn-arms btn-arms-primary" type="submit">
+                        <i class="bi bi-check-lg"></i> Confirm &amp; Activate
+                    </button>
+                    <a class="btn-arms btn-arms-outline" th:href="@{/connectors}">Cancel</a>
+                </div>
+            </form>
+        </div>
+    </div>
+</main>
+</body>
+</html>

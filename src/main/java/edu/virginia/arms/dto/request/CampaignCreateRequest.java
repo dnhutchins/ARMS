@@ -1,8 +1,13 @@
 package edu.virginia.arms.dto.request;
 
+import edu.virginia.arms.entity.enums.CampaignType;
+import edu.virginia.arms.entity.enums.CertifierStrategy;
+import edu.virginia.arms.entity.enums.InterceptBehavior;
+import edu.virginia.arms.entity.enums.RemediationPolicy;
 import jakarta.validation.constraints.NotBlank;
 import lombok.Data;
 
+import java.time.LocalDate;
 import java.util.Map;
 import java.util.UUID;
 
@@ -20,18 +25,13 @@ public class CampaignCreateRequest {
 
     private String description;
 
-    @NotBlank(message = "Campaign type is required")
-    private String campaignType;
+    private CampaignType campaignType;
 
-    private String connectorId;
+    private CertifierStrategy certifierStrategy;
 
-    private String recurrence;
+    private InterceptBehavior interceptBehavior;
 
-    private String recurrenceDay;
-
-    private String certifierStrategy = "owner";
-
-    private String interceptBehavior = "advisory";
+    private RemediationPolicy remediationPolicy;
 
     private String defaultAction = "abstain";
 
@@ -42,4 +42,17 @@ public class CampaignCreateRequest {
     private Boolean active = true;
 
     private Map<String, Object> contextData;
+
+    // Scope assignment
+    private LocalDate startDate;
+    private LocalDate endDate;
+    private Boolean autoAssign;
+    private Boolean includeSubordinateOrgs;
+
+    // Email & status
+    private String emailTemplate;
+    private String status;
+
+    // SARM source connector for scope item retrieval
+    private UUID sarmSourceConnectorId;
 }

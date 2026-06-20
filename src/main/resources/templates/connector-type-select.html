@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="en"
+      th:replace="~{layout :: layout(~{::title}, ~{::main})}">
+<head>
+    <title th:text="${pageTitle} + ' — ARMS'">New Connector — ARMS</title>
+</head>
+<body>
+<main th:with="currentPage='connectors'">
+    <div class="mb-3">
+        <a th:href="@{/connectors}" class="btn btn-link text-decoration-none">
+            <i class="bi bi-arrow-left me-1"></i>Back to Connectors
+        </a>
+    </div>
+
+    <div class="page-header">
+        <h1>Register New Connector</h1>
+        <p class="page-header-text">Select the type of connector you want to register.</p>
+    </div>
+
+    <div class="row g-4">
+        <div class="col-md-6 col-lg-3">
+            <div class="arms-card h-100">
+                <div class="card-body text-center">
+                    <i class="bi bi-globe fs-1 text-info mb-3"></i>
+                    <h5 class="card-title">SARM Source</h5>
+                    <p class="card-text text-muted">Connect to a SARM-compatible source system for scope discovery and sync.</p>
+                    <a th:href="@{/connectors/new/sarm-source}" class="btn-arms btn-arms-outline">Configure</a>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-6 col-lg-3">
+            <div class="arms-card h-100">
+                <div class="card-body text-center">
+                    <i class="bi bi-envelope fs-1 text-success mb-3"></i>
+                    <h5 class="card-title">Email (SMTP)</h5>
+                    <p class="card-text text-muted">Configure an SMTP server for sending email notifications and email-based attestation.</p>
+                    <a th:href="@{/connectors/new/email}" class="btn-arms btn-arms-outline">Configure</a>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-6 col-lg-3">
+            <div class="arms-card h-100">
+                <div class="card-body text-center">
+                    <i class="bi bi-person-check fs-1 text-warning mb-3"></i>
+                    <h5 class="card-title">Certifier Source</h5>
+                    <p class="card-text text-muted">Connect to an identity provider (LDAP/SCIM) for automatic certifier lookup.</p>
+                    <a th:href="@{/connectors/new/certifier-source}" class="btn-arms btn-arms-outline">Configure</a>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-6 col-lg-3">
+            <div class="arms-card h-100">
+                <div class="card-body text-center">
+                    <i class="bi bi-shield-lock fs-1 text-primary mb-3"></i>
+                    <h5 class="card-title">Auth Source</h5>
+                    <p class="card-text text-muted">Connect to an identity provider (OIDC/Shibboleth/SAML) for intercept-based auth.</p>
+                    <a th:href="@{/connectors/new/auth-source}" class="btn-arms btn-arms-outline">Configure</a>
+                </div>
+            </div>
+        </div>
+    </div>
+</main>
+</body>
+</html>

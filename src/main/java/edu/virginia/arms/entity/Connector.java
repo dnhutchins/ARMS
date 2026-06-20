@@ -9,71 +9,51 @@ import java.time.Instant;
 import java.util.*;
 
 /**
- * Registered source system connector configuration.
- * Each connector represents a source system (Grouper, midPoint, COmanage, etc.)
- * that the Attestation Engine integrates with.
+ * Abstract base for all connector configurations.
+ * Subtypes represent different connector purposes:
+ * - EmailConnector: SMTP relay for sending emails
+ * - SarmSourceConnector: SARM spec source systems (scope discovery, decisions, remediation)
+ * - CertifierSourceConnector: identity sources for certifier users (LDAP, JDBC, REST)
+ * - AuthSourceConnector: SAML/OIDC identity providers for user authentication
  */
 @Entity
 @Table(name = "arms_connectors")
+@Inheritance(strategy = InheritanceType.JOINED)
+@DiscriminatorColumn(name = "connector_type", discriminatorType = DiscriminatorType.STRING, length = 30)
+@DiscriminatorValue("BASE")
 @Getter @Setter
 @NoArgsConstructor
 @AllArgsConstructor
-@Builder
-public class Connector extends BaseEntity {
+public abstract class Connector extends BaseEntity {
 
     @Column(name = "name", nullable = false, length = 100, unique = true)
     private String name;
 
     /**
-     * Connector type: grouper, midpoint, comanage, custom, scim
+     * Connector-specific configuration (JSONB).
+     * Used by subtypes for arbitrary key-value configuration.
      */
-    @Column(name = "type", nullable = false, length = 50)
-    private String type;
-
     /**
-     * Base URL of the source system API.
-     */
-    @Column(name = "base_url", nullable = false, length = 1000)
-    private String baseUrl;
-
-    /**
-     * Authentication method: basic, bearer, mTLS, saml
-     */
-    @Column(name = "auth_method", length = 30)
-    @Builder.Default
-    private String authMethod = "bearer";
-
-    /**
-     * Authentication credentials (encrypted, JSONB).
+     * Connector credentials (JSONB key-value store).
+     * Subtypes use this for API keys, tokens, and other secrets.
      */
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "credentials", columnDefinition = "jsonb")
-    @Builder.Default
-    private Map<String, Object> credentials = new HashMap<>();
+    private Map<String, Object> credentials;
 
-    /**
-     * Connector-specific configuration (JSONB).
-     */
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "config", columnDefinition = "jsonb")
-    @Builder.Default
-    private Map<String, Object> config = new HashMap<>();
+    private Map<String, Object> config;
 
     @Column(name = "is_active", nullable = false)
-    @Builder.Default
-    private Boolean active = true;
+    private Boolean active;
 
     /**
      * Connector operational status.
      * ACTIVE = operational, INACTIVE = disabled, ERROR = health check failed
      */
     @Column(name = "status", nullable = false, length = 20)
-    @Builder.Default
-    private Status status = Status.ACTIVE;
-
-    public enum Status {
-        ACTIVE, INACTIVE, ERROR
-    }
+    private Status status;
 
     @Column(name = "last_sync_status")
     private String lastSyncStatus;
@@ -84,9 +64,20 @@ public class Connector extends BaseEntity {
     @Column(name = "description", length = 1000)
     private String description;
 
-    @OneToMany(mappedBy = "connector")
-    @Builder.Default
-    private List<Campaign> campaigns = new ArrayList<>();
+    /**
+     * Returns the connector type string (mapped to the discriminator column).
+     * Each subtype overrides this to return its specific type.
+     */
+    public String getConnectorType() {
+        return "BASE";
+    }
+
+    public Boolean isActive() { return active; }
+    public void setActive(Boolean active) { this.active = active; }
+
+    public enum Status {
+        ACTIVE, INACTIVE, ERROR
+    }
 
     public void setCredential(String key, String value) {
         this.credentials.put(key, value);
@@ -109,7 +100,6 @@ public class Connector extends BaseEntity {
         if (credentials == null) credentials = new HashMap<>();
         if (config == null) config = new HashMap<>();
         if (active == null) active = true;
-        if (authMethod == null) authMethod = "bearer";
         if (status == null) status = Status.ACTIVE;
     }
 }

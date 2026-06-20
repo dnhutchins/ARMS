@@ -17,8 +17,7 @@
     <div class="d-flex justify-content-between align-items-center mb-3">
         <h1 class="mb-0">Run #<span th:text="${run.runNumber}">1</span></h1>
         <span class="badge-arms"
-              th:classappend="${run.state.equals('active')} ? 'badge-arms-active' :
-                             ${run.state.equals('pending')} ? 'badge-arms-pending' : 'badge-arms-info'"
+              th:classappend="${run.state.equals('active') ? 'badge-arms-active' : (run.state.equals('pending') ? 'badge-arms-pending' : 'badge-arms-info')}"
               th:text="${run.state}">pending</span>
     </div>
     <p class="page-header-text mb-0" th:text="${run.campaign.name}">Campaign</p>

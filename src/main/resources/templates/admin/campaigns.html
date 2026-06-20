@@ -40,8 +40,8 @@
                         <td><span class="badge-arms badge-arms-info" th:text="${campaign.campaignType}">TYPE</span></td>
                         <td>
                             <span class="badge-arms"
-                                  th:classappend="${campaign.active} ? 'badge-arms-active' : 'badge-arms-inactive'"
-                                  th:text="${campaign.active} ? 'Active' : 'Inactive'">Active</span>
+                                  th:classappend="${campaign.status.equals('ACTIVE') ? 'badge-arms-active' : (campaign.status.equals('DRAFT') ? 'badge-arms-pending' : 'badge-arms-info')}"
+                                  th:text="${campaign.status}">DRAFT</span>
                         </td>
                         <td th:text="${campaign.certifierStrategy}">OWNER</td>
                         <td>

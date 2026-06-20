@@ -5,17 +5,23 @@ import edu.virginia.arms.dto.request.CampaignUpdateRequest;
 import edu.virginia.arms.dto.request.DecisionRequest;
 import edu.virginia.arms.dto.request.DecisionForm;
 import edu.virginia.arms.dto.response.DecisionResponse;
+import edu.virginia.arms.dto.response.SarmScopeItem;
 import edu.virginia.arms.entity.Campaign;
 import edu.virginia.arms.entity.CampaignRun;
 import edu.virginia.arms.entity.Decision;
 import edu.virginia.arms.entity.ScopeItem;
+import edu.virginia.arms.entity.enums.CampaignType;
+import edu.virginia.arms.entity.enums.CertifierStrategy;
+import edu.virginia.arms.entity.enums.InterceptBehavior;
+import edu.virginia.arms.entity.enums.RemediationPolicy;
 import edu.virginia.arms.exception.ResourceNotFoundException;
 import edu.virginia.arms.repository.CampaignRepository;
 import edu.virginia.arms.repository.CampaignRunRepository;
-import edu.virginia.arms.repository.ConnectorRepository;
 import edu.virginia.arms.repository.DecisionRepository;
 import edu.virginia.arms.repository.ScopeItemRepository;
 import edu.virginia.arms.service.CampaignService;
+import edu.virginia.arms.service.ConnectorService;
+import edu.virginia.arms.repository.CampaignRunRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -23,9 +29,11 @@ import org.springframework.data.web.PageableDefault;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
+import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
+import jakarta.servlet.http.HttpSession;
 import jakarta.validation.Valid;
 import java.util.List;
 import java.util.UUID;
@@ -40,11 +48,11 @@ import java.util.UUID;
 public class CampaignController {
 
     private final CampaignService campaignService;
-    private final CampaignRepository campaignRepository;
     private final CampaignRunRepository campaignRunRepository;
+    private final CampaignRepository campaignRepository;
     private final ScopeItemRepository scopeItemRepository;
-    private final ConnectorRepository connectorRepository;
     private final DecisionRepository decisionRepository;
+    private final ConnectorService connectorService;
 
     /**
      * List all active campaigns.
@@ -64,8 +72,16 @@ public class CampaignController {
     @GetMapping("/new")
     @PreAuthorize("hasRole('ADMIN')")
     public String newCampaignForm(Model model) {
-        model.addAttribute("campaignForm", new CampaignCreateRequest());
-        model.addAttribute("connectors", connectorRepository.findByActiveTrueAndDeletedAtIsNull());
+        CampaignCreateRequest request = new CampaignCreateRequest();
+        request.setCampaignType(CampaignType.GROUP_ATTESTATION);
+        request.setCertifierStrategy(CertifierStrategy.OWNER);
+        request.setInterceptBehavior(InterceptBehavior.ALLOW_DEFERRAL);
+        request.setRemediationPolicy(RemediationPolicy.REMEDIATE);
+        request.setAutoAssign(true);
+        request.setIncludeSubordinateOrgs(false);
+        request.setReminderIntervalDays(7);
+        model.addAttribute("campaignForm", request);
+        model.addAttribute("connectors", connectorService.listSarmSourceConnectors());
         model.addAttribute("pageTitle", "Create Campaign");
         return "campaign-form";
     }
@@ -87,16 +103,22 @@ public class CampaignController {
         form.setCampaignType(campaign.getCampaignType());
         form.setCertifierStrategy(campaign.getCertifierStrategy());
         form.setInterceptBehavior(campaign.getInterceptBehavior());
-        form.setDefaultAction(campaign.getDefaultAction());
+        form.setDefaultAction(campaign.getDefaultAction() != null ? campaign.getDefaultAction().name() : null);
+        form.setRemediationPolicy(campaign.getRemediationPolicy());
+        form.setStartDate(campaign.getStartDate());
+        form.setEndDate(campaign.getEndDate());
+        form.setAutoAssign(campaign.getAutoAssign());
+        form.setIncludeSubordinateOrgs(campaign.getIncludeSubordinateOrgs());
+        form.setEmailTemplate(campaign.getEmailTemplate());
+        form.setStatus(campaign.getStatus());
         form.setReminderIntervalDays(campaign.getReminderIntervalDays());
         form.setMaxReminders(campaign.getMaxReminders());
-        if (campaign.getConnector() != null) {
-            form.setConnectorId(campaign.getConnector().getId().toString());
+        if (campaign.getSarmSourceConnector() != null) {
+            form.setSarmSourceConnectorId(campaign.getSarmSourceConnector().getId());
         }
-        form.setActive(campaign.getActive());
 
         model.addAttribute("campaignForm", form);
-        model.addAttribute("connectors", connectorRepository.findByActiveTrueAndDeletedAtIsNull());
+        model.addAttribute("connectors", connectorService.listSarmSourceConnectors());
         model.addAttribute("action", "/campaigns/" + id);
         model.addAttribute("pageTitle", "Edit: " + campaign.getName());
         return "campaign-form";
@@ -131,6 +153,7 @@ public class CampaignController {
 
         model.addAttribute("campaign", campaign);
         model.addAttribute("recentRuns", campaignRunRepository.findByCampaignId(id, Pageable.unpaged()).getContent());
+        model.addAttribute("confirmedItemCount", scopeItemRepository.countByCampaignId(id));
         model.addAttribute("campaignTypes", List.of("single", "recurring"));
         model.addAttribute("pageTitle", campaign.getName());
         return "campaign-detail";
@@ -169,21 +192,23 @@ public class CampaignController {
 
     /**
      * View run detail with scope items.
-     * GET /campaigns/runs/{id}
+     * GET /campaigns/{campaignId}/runs/{runId}
      */
-    @GetMapping("/runs/{id}")
-    public String runDetail(@PathVariable UUID id,
+    @GetMapping("/{campaignId}/runs/{runId}")
+    public String runDetail(@PathVariable UUID runId,
+                            @PathVariable UUID campaignId,
                              @RequestParam(required = false) String statusFilter,
                              @RequestParam(required = false) String search,
                              @PageableDefault(size = 25) Pageable pageable,
                              Model model) {
 
-        CampaignRun run = campaignRunRepository.findById(id)
-                .orElseThrow(() -> new ResourceNotFoundException("CampaignRun", id.toString()));
+        CampaignRun run = campaignRunRepository.findById(runId)
+                .orElseThrow(() -> new ResourceNotFoundException("CampaignRun", runId.toString()));
 
-        Page<ScopeItem> items = scopeItemRepository.findByCampaignRunId(id, pageable);
+        Page<ScopeItem> items = scopeItemRepository.findByCampaignRunId(runId, pageable);
 
-        model.addAttribute("runId", id);
+        model.addAttribute("campaignId", campaignId);
+        model.addAttribute("runId", runId);
         model.addAttribute("state", run.getState());
         model.addAttribute("run", run);
         model.addAttribute("runs", java.util.List.of(run));
@@ -251,9 +276,16 @@ public class CampaignController {
             updateRequest.setCertifierStrategy(request.getCertifierStrategy());
             updateRequest.setInterceptBehavior(request.getInterceptBehavior());
             updateRequest.setDefaultAction(request.getDefaultAction());
+            updateRequest.setRemediationPolicy(request.getRemediationPolicy());
             updateRequest.setReminderIntervalDays(request.getReminderIntervalDays());
             updateRequest.setMaxReminders(request.getMaxReminders());
-            updateRequest.setConnectorId(request.getConnectorId());
+            updateRequest.setStartDate(request.getStartDate());
+            updateRequest.setEndDate(request.getEndDate());
+            updateRequest.setAutoAssign(request.getAutoAssign());
+            updateRequest.setIncludeSubordinateOrgs(request.getIncludeSubordinateOrgs());
+            updateRequest.setEmailTemplate(request.getEmailTemplate());
+            updateRequest.setStatus(request.getStatus());
+            updateRequest.setSarmSourceConnectorId(request.getSarmSourceConnectorId());
             Campaign campaign = campaignService.updateCampaign(id, updateRequest);
             redirectAttributes.addFlashAttribute("message", "Campaign '" + campaign.getName() + "' updated.");
             return "redirect:/campaigns/" + id;
@@ -387,5 +419,163 @@ public class CampaignController {
             redirectAttributes.addFlashAttribute("error", e.getMessage());
         }
         return "redirect:/attest/bulk?runId=" + runId;
+    }
+
+    /**
+     * Close a campaign run (transition to completed).
+     * POST /admin/campaigns/{campaignId}/runs/{runId}/close
+     */
+    @PostMapping(value = "/{campaignId}/runs/{runId}/close", produces = MediaType.TEXT_HTML_VALUE)
+    @PreAuthorize("hasRole('ADMIN')")
+    public String adminCloseRun(@PathVariable UUID campaignId,
+                           @PathVariable UUID runId,
+                           RedirectAttributes redirectAttributes) {
+        try {
+            CampaignRun run = campaignRunRepository.findById(runId)
+                    .orElseThrow(() -> new IllegalArgumentException("Campaign run not found"));
+            campaignService.closeRun(runId);
+            redirectAttributes.addFlashAttribute("message", "Campaign run #" + run.getRunNumber() + " closed.");
+            return "redirect:/admin/campaigns/" + campaignId;
+        } catch (Exception e) {
+            redirectAttributes.addFlashAttribute("error", "Close failed: " + e.getMessage());
+            return "redirect:/admin/campaigns/" + campaignId;
+        }
+    }
+
+    // ==================== Scope Item Management ====================
+
+    /**
+     * Read scope items from the campaign's connected SARM source.
+     * POST /campaigns/{id}/read-from-source
+     */
+    @PostMapping("/{id}/read-from-source")
+    @PreAuthorize("hasRole('ADMIN') or hasRole('CAMPAIGN_MANAGER')")
+    public String readFromSource(@PathVariable UUID id,
+                                 RedirectAttributes redirectAttributes,
+                                 HttpSession session) {
+        try {
+            List<SarmScopeItem> items = campaignService.fetchScopeItemsForCampaign(id);
+
+            // Replace session data with fresh fetch
+            session.setAttribute("pendingScopeItems", items);
+
+            redirectAttributes.addFlashAttribute("message",
+                    "Read from source: " + items.size() + " scope items retrieved.");
+            return "redirect:/campaigns/" + id + "/manage-items";
+        } catch (Exception e) {
+            redirectAttributes.addFlashAttribute("error", "Read from source failed: " + e.getMessage());
+            return "redirect:/campaigns/" + id + "/manage-items";
+        }
+    }
+
+    /**
+     * Show scope item management page for a campaign.
+     * GET /campaigns/{id}/manage-items
+     */
+    @GetMapping("/{id}/manage-items")
+    @PreAuthorize("hasRole('ADMIN') or hasRole('CAMPAIGN_MANAGER')")
+    public String manageItems(@PathVariable UUID id,
+                              HttpSession session,
+                              Model model) {
+        Campaign campaign = campaignRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Campaign", id.toString()));
+
+        @SuppressWarnings("unchecked")
+        List<SarmScopeItem> pendingItems = (List<SarmScopeItem>) session.getAttribute("pendingScopeItems");
+
+        // Load items already persisted in the database
+        List<ScopeItem> dbItems = scopeItemRepository.findByCampaignId(id);
+
+        model.addAttribute("campaign", campaign);
+        model.addAttribute("pendingItems", pendingItems != null ? pendingItems : List.of());
+        model.addAttribute("dbItems", dbItems);
+        model.addAttribute("confirmedItemCount", scopeItemRepository.countByCampaignId(id));
+        if (campaign.getSarmSourceConnector() != null) {
+            model.addAttribute("connectorName", campaign.getSarmSourceConnector().getName());
+        }
+        model.addAttribute("pageTitle", "Manage Scope Items: " + campaign.getName());
+        return "campaign-retrieve-items";
+    }
+
+    /**
+     * Read scope items from the campaign's connected SARM source (legacy alias).
+     * POST /campaigns/{id}/retrieve-items
+     */
+    @PostMapping("/{id}/retrieve-items")
+    @PreAuthorize("hasRole('ADMIN') or hasRole('CAMPAIGN_MANAGER')")
+    public String doRetrieveItems(@PathVariable UUID id,
+                                  RedirectAttributes redirectAttributes,
+                                  HttpSession session) {
+        return readFromSource(id, redirectAttributes, session);
+    }
+
+    /**
+     * Confirm and persist scope items.
+     * POST /campaigns/{id}/confirm
+     */
+    @PostMapping("/{id}/confirm")
+    @PreAuthorize("hasRole('ADMIN') or hasRole('CAMPAIGN_MANAGER')")
+    public String confirmItems(@PathVariable UUID id,
+                               HttpSession session,
+                               RedirectAttributes redirectAttributes) {
+        @SuppressWarnings("unchecked")
+        List<SarmScopeItem> pendingItems = (List<SarmScopeItem>) session.getAttribute("pendingScopeItems");
+
+        if (pendingItems == null || pendingItems.isEmpty()) {
+            redirectAttributes.addFlashAttribute("error", "No pending items to confirm.");
+            return "redirect:/campaigns/" + id;
+        }
+
+        try {
+            int count = campaignService.confirmScopeItems(id, pendingItems);
+
+            // Clear session
+            session.removeAttribute("pendingScopeItems");
+
+            redirectAttributes.addFlashAttribute("message",
+                    "Confirmed " + count + " scope items for campaign.");
+            return "redirect:/campaigns/" + id;
+        } catch (Exception e) {
+            redirectAttributes.addFlashAttribute("error", "Confirmation failed: " + e.getMessage());
+            return "redirect:/campaigns/" + id + "/manage-items";
+        }
+    }
+
+    /**
+     * Discard pending scope items without persisting.
+     * POST /campaigns/{id}/discard
+     */
+    @PostMapping("/{id}/discard")
+    @PreAuthorize("hasRole('ADMIN') or hasRole('CAMPAIGN_MANAGER')")
+    public String discardItems(@PathVariable UUID id,
+                               HttpSession session,
+                               RedirectAttributes redirectAttributes) {
+        session.removeAttribute("pendingScopeItems");
+        redirectAttributes.addFlashAttribute("message", "Pending scope items discarded.");
+        return "redirect:/campaigns/" + id;
+    }
+
+    /**
+     * Legacy alias: confirm scope items.
+     * POST /campaigns/{id}/confirm-items
+     */
+    @PostMapping("/{id}/confirm-items")
+    @PreAuthorize("hasRole('ADMIN') or hasRole('CAMPAIGN_MANAGER')")
+    public String confirmItemsLegacy(@PathVariable UUID id,
+                                     HttpSession session,
+                                     RedirectAttributes redirectAttributes) {
+        return confirmItems(id, session, redirectAttributes);
+    }
+
+    /**
+     * Legacy alias: discard scope items.
+     * POST /campaigns/{id}/discard-items
+     */
+    @PostMapping("/{id}/discard-items")
+    @PreAuthorize("hasRole('ADMIN') or hasRole('CAMPAIGN_MANAGER')")
+    public String discardItemsLegacy(@PathVariable UUID id,
+                                     HttpSession session,
+                                     RedirectAttributes redirectAttributes) {
+        return discardItems(id, session, redirectAttributes);
     }
 }

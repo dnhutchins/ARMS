@@ -36,26 +36,49 @@
                     <textarea class="form-control" id="description" th:field="*{description}" rows="3"></textarea>
                 </div>
 
+                <div class="mb-3">
+                    <label class="form-label" for="sarmSourceConnectorId">SARM Source Connector</label>
+                    <select class="form-select" id="sarmSourceConnectorId" name="sarmSourceConnectorId">
+                        <option value="">— None (default) —</option>
+                        <option th:each="c : ${connectors}"
+                                th:value="${c.id}"
+                                th:text="${c.name + ' (' + c.connectorType + ')'}"
+                                th:selected="${campaignForm.sarmSourceConnectorId != null and campaignForm.sarmSourceConnectorId == c.id}">
+                        </option>
+                    </select>
+                    <div class="form-text">Optional. Connects the campaign to a SARM source system for scope item retrieval.</div>
+                </div>
+
                 <div class="row g-3">
                     <div class="col-md-6">
                         <div class="mb-3">
                             <label class="form-label" for="campaignType">Campaign Type *</label>
                             <select class="form-select" id="campaignType" th:field="*{campaignType}" required>
                                 <option value="GROUP_ATTESTATION">Group Attestation</option>
-                                <option value="USER_ACCESS">User Access</option>
-                                <option value="SERVICE_SUBSCRIPTION">Service Subscription</option>
+                                <option value="USER_ATTESTATION">User Attestation</option>
+                                <option value="SERVICE_ATTESTATION">Service Attestation</option>
                                 <option value="CUSTOM">Custom</option>
                             </select>
                         </div>
                     </div>
                     <div class="col-md-6">
                         <div class="mb-3">
-                            <label class="form-label" for="certifierStrategy">Certifier Strategy</label>
-                            <select class="form-select" id="certifierStrategy" th:field="*{certifierStrategy}">
-                                <option value="OWNER">Owner</option>
-                                <option value="MANAGER">Manager</option>
-                                <option value="SELF">Self</option>
-                                <option value="RANDOM">Random</option>
+                            <label class="form-label" for="status">Status</label>
+                            <select class="form-select" id="status" th:field="*{status}">
+                                <option value="DRAFT">Draft</option>
+                                <option value="ACTIVE">Active</option>
+                                <option value="COMPLETED">Completed</option>
+                                <option value="ARCHIVED">Archived</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="mb-3">
+                            <label class="form-label" for="certifierStrategy">Certifier Strategy *</label>
+                            <select class="form-select" id="certifierStrategy" th:field="*{certifierStrategy}" required>
+                                <option value="OWNER">Owner (auto-assign)</option>
+                                <option value="DESIGNATED">Designated certifier</option>
+                                <option value="MANUAL">Manual assignment</option>
                             </select>
                         </div>
                     </div>
@@ -65,7 +88,16 @@
                             <select class="form-select" id="interceptBehavior" th:field="*{interceptBehavior}">
                                 <option value="REQUIRE_COMPLETION">Require Completion</option>
                                 <option value="ALLOW_DEFERRAL">Allow Deferral</option>
-                                <option value="ADVISORY">Advisory</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="mb-3">
+                            <label class="form-label" for="remediationPolicy">Remediation Policy</label>
+                            <select class="form-select" id="remediationPolicy" th:field="*{remediationPolicy}">
+                                <option value="NONE">None</option>
+                                <option value="REMEDIATE">Remediate</option>
+                                <option value="ESCALATE">Escalate</option>
                             </select>
                         </div>
                     </div>
@@ -75,22 +107,55 @@
                             <select class="form-select" id="defaultAction" th:field="*{defaultAction}">
                                 <option value="APPROVE">Approve</option>
                                 <option value="REVOKE">Revoke</option>
-                                <option value="ABSTAIN">Abstain</option>
                             </select>
                         </div>
                     </div>
                     <div class="col-md-6">
                         <div class="mb-3">
-                            <label class="form-label" for="connectorId">Connector</label>
-                            <select class="form-select" id="connectorId" th:field="*{connectorId}">
-                                <option value="">— None —</option>
-                                <option th:each="c : ${connectors}"
-                                        th:value="${c.id.toString()}" th:text="${c.name}"
-                                        th:selected="${campaignForm.connectorId != null && campaignForm.connectorId.equals(c.id.toString())}">
-                                </option>
+                            <label class="form-label" for="startDate">Start Date</label>
+                            <input class="form-control" type="date" id="startDate" th:field="*{startDate}"/>
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="mb-3">
+                            <label class="form-label" for="endDate">End Date</label>
+                            <input class="form-control" type="date" id="endDate" th:field="*{endDate}"/>
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="mb-3">
+                            <label class="form-label" for="emailTemplate">Email Template</label>
+                            <input class="form-control" id="emailTemplate" th:field="*{emailTemplate}" placeholder="Template name"/>
+                        </div>
+                    </div>
+                </div>
+
+                <h5 class="mt-4 mb-3"><i class="bi bi-people"></i> Scope Assignment</h5>
+
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <div class="mb-3">
+                            <label class="form-label" for="autoAssign">Auto-assign Certifiers</label>
+                            <select class="form-select" id="autoAssign" th:field="*{autoAssign}">
+                                <option value="true">Yes</option>
+                                <option value="false">No</option>
                             </select>
                         </div>
                     </div>
+                    <div class="col-md-6">
+                        <div class="mb-3">
+                            <label class="form-label" for="includeSubordinateOrgs">Include Subordinate Orgs</label>
+                            <select class="form-select" id="includeSubordinateOrgs" th:field="*{includeSubordinateOrgs}">
+                                <option value="true">Yes</option>
+                                <option value="false">No</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+
+                <h5 class="mt-4 mb-3"><i class="bi bi-clock-history"></i> Reminders</h5>
+
+                <div class="row g-3">
                     <div class="col-md-6">
                         <div class="mb-3">
                             <label class="form-label" for="reminderIntervalDays">Reminder Interval (days)</label>

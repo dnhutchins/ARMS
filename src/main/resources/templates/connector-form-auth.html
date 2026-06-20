@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="en"
+      th:replace="~{layout :: layout(~{::title}, ~{::main})}">
+<head>
+    <title th:text="${pageTitle} + ' — ARMS'">Auth Source Connector — ARMS</title>
+</head>
+<body>
+<main th:with="currentPage='connector-form'">
+    <div class="arms-breadcrumb">
+        <a th:href="@{/connectors}">Connectors</a>
+        <span class="arms-breadcrumb-sep">/</span>
+        <span class="arms-breadcrumb-current" th:text="${pageTitle}">Auth Source Connector</span>
+    </div>
+
+    <div class="page-header">
+        <h1 th:text="${pageTitle}">Auth Source Connector</h1>
+    </div>
+
+    <div th:if="${error}" class="alert-arms alert-arms-danger" role="alert">
+        <i class="bi bi-exclamation-triangle-fill"></i>
+        <span th:text="${error}">Error</span>
+        <a class="ms-auto" style="cursor:pointer" onclick="this.parentElement.remove()">
+            <i class="bi bi-x"></i>
+        </a>
+    </div>
+
+    <div class="arms-card" style="max-width:720px;">
+        <div class="arms-card-header">
+            <h3 class="arms-card-title"><i class="bi bi-shield-lock"></i> Auth Source Configuration</h3>
+        </div>
+        <div class="arms-card-body">
+            <form th:action="${action != null ? action : '/connectors/auth-source'}" th:method="${method != null ? method : 'post'}" th:object="${connector}" method="post">
+                <div class="mb-3">
+                    <label for="name" class="form-label">Name <span class="text-danger">*</span></label>
+                    <input type="text" class="form-control" id="name" th:field="*{name}" required
+                           placeholder="e.g., UVa Shibboleth"/>
+                    <div class="form-text">A unique name for this connector.</div>
+                </div>
+
+                <div class="mb-3">
+                    <label for="description" class="form-label">Description</label>
+                    <textarea class="form-control" id="description" th:field="*{description}" rows="2"
+                              placeholder="Describe this connector's purpose."></textarea>
+                </div>
+
+                <div class="mb-3">
+                    <label for="subType" class="form-label">Sub-Type <span class="text-danger">*</span></label>
+                    <select class="form-select" id="subType" th:field="*{subType}" required>
+                        <option value="">-- Select type --</option>
+                        <option value="OIDC">OIDC</option>
+                        <option value="SAML2">SAML2</option>
+                        <option value="SHIBBOLETH">Shibboleth</option>
+                        <option value="OAUTH2">OAuth2</option>
+                    </select>
+                    <div class="form-text">The identity provider protocol used by this connector.</div>
+                </div>
+
+                <div class="mb-3">
+                    <label for="providerName" class="form-label">Provider Name</label>
+                    <input type="text" class="form-control" id="providerName" th:field="*{providerName}"
+                           placeholder="e.g., UVa Identity"/>
+                </div>
+
+                <div class="row mb-3">
+                    <div class="col-md-6">
+                        <label for="metadataUrl" class="form-label">Metadata URL</label>
+                        <input type="url" class="form-control" id="metadataUrl" th:field="*{metadataUrl}"
+                               placeholder="https://idp.example.com/.well-known/openid-configuration"/>
+                        <div class="form-text">OIDC discovery URL or SAML metadata URL.</div>
+                    </div>
+                    <div class="col-md-6">
+                        <label for="discoveryUrl" class="form-label">Discovery URL</label>
+                        <input type="url" class="form-control" id="discoveryUrl" th:field="*{discoveryUrl}"
+                               placeholder="https://idp.example.com/discovery"/>
+                    </div>
+                </div>
+
+                <div class="mb-3" th:if="${connector.metadataXml != null}">
+                    <label for="metadataXml" class="form-label">Metadata XML</label>
+                    <textarea class="form-control" id="metadataXml" th:field="*{metadataXml}" rows="4"
+                              placeholder="Paste SAML metadata XML here."></textarea>
+                </div>
+
+                <hr/>
+                <h5 class="mb-3">Client Credentials</h5>
+
+                <div class="row mb-3">
+                    <div class="col-md-6">
+                        <label for="clientId" class="form-label">Client ID</label>
+                        <input type="text" class="form-control" id="clientId" th:field="*{clientId}"
+                               placeholder="app-client-id"/>
+                    </div>
+                    <div class="col-md-6">
+                        <label for="clientSecretEncrypted" class="form-label">Client Secret</label>
+                        <input type="password" class="form-control" id="clientSecretEncrypted"
+                               th:field="*{clientSecretEncrypted}" placeholder="client-secret"/>
+                    </div>
+                </div>
+
+                <div class="mb-3">
+                    <label for="callbackUrl" class="form-label">Callback URL</label>
+                    <input type="url" class="form-control" id="callbackUrl" th:field="*{callbackUrl}"
+                           placeholder="https://arms.example.com/login/oauth2/code/default"
+                           readonly/>
+                    <div class="form-text">Use this as the callback/redirect URI in your IdP configuration.</div>
+                </div>
+
+                <div class="mb-3">
+                    <label for="issuer" class="form-label">Issuer</label>
+                    <input type="text" class="form-control" id="issuer" th:field="*{issuer}"
+                           placeholder="https://idp.example.com/auth/realms/arms"/>
+                </div>
+
+                <div class="mb-3">
+                    <label for="scopes" class="form-label">Scopes</label>
+                    <input type="text" class="form-control" id="scopes" th:field="*{scopes}"
+                           placeholder="openid email profile" value="openid email profile"/>
+                    <div class="form-text">Space-separated OAuth2/OIDC scopes to request.</div>
+                </div>
+
+                <hr/>
+                <div class="mb-3">
+                    <label for="status" class="form-label">Status</label>
+                    <select class="form-select" id="status" th:field="*{status}">
+                        <option value="ACTIVE">Active</option>
+                        <option value="INACTIVE">Inactive</option>
+                    </select>
+                </div>
+
+                <div class="d-flex gap-2">
+                    <button type="submit" class="btn-arms btn-arms-primary">
+                        <i class="bi bi-check-lg me-1"></i>Save Connector
+                    </button>
+                    <a th:href="@{/connectors}" class="btn-arms btn-arms-outline">Cancel</a>
+                </div>
+            </form>
+        </div>
+    </div>
+</main>
+</body>
+</html>

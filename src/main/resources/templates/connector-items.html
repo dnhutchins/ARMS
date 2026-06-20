@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="en"
+      th:replace="~{layout :: layout(~{::title}, ~{::main})}">
+<head>
+    <title>Discovered Items - ARMS</title>
+</head>
+<body>
+<main th:with="currentPage='connectors'">
+    <div class="arms-breadcrumb">
+        <a th:href="@{/connectors}">Connectors</a>
+        <span class="arms-breadcrumb-sep">/</span>
+        <a th:href="@{/connectors/{id}(id=${connectorId})}" th:text="${connectorName}">Connector</a>
+        <span class="arms-breadcrumb-sep">/</span>
+        <span class="arms-breadcrumb-current">Discovered Items</span>
+    </div>
+
+    <div class="d-flex justify-content-between align-items-start mb-3">
+        <div>
+            <h1>Discovered Scope Items</h1>
+            <p class="page-header-text mb-0" th:text="${scopeLabel}">Scope: default</p>
+        </div>
+        <div class="d-flex gap-2">
+            <a class="btn-arms btn-arms-outline" th:href="@{/connectors/{id}/discover(id=${connectorId})}">
+                <i class="bi bi-search"></i> Discover More
+            </a>
+            <a class="btn-arms btn-arms-outline" th:href="@{/connectors}">
+                <i class="bi bi-arrow-left"></i> Back to Connectors
+            </a>
+        </div>
+    </div>
+
+    <div class="arms-card mb-4">
+        <div class="arms-card-header">
+            <h2 class="arms-card-title">Connector</h2>
+        </div>
+        <div class="arms-card-body">
+            <div class="arms-dl">
+                <dt>Name</dt>
+                <dd th:text="${connectorName}">Connector Name</dd>
+                <dt>Type</dt>
+                <dd><span class="badge-arms badge-arms-info" th:text="${connectorType}">TYPE</span></dd>
+                <dt>Base URL</dt>
+                <dd><code th:text="${baseUrl}">https://example.com</code></dd>
+            </div>
+        </div>
+    </div>
+
+    <div class="arms-card">
+        <div class="arms-card-header">
+            <h2 class="arms-card-title">Discovered Items</h2>
+        </div>
+        <div class="table-responsive">
+            <table class="arms-table">
+                <thead>
+                    <tr>
+                        <th>Subject</th>
+                        <th>Subject Type</th>
+                        <th>Resource</th>
+                        <th>Assigned To</th>
+                        <th>Attestation</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr th:each="item : ${items}">
+                        <td>
+                            <span th:text="${item.subjectName}">Subject Name</span>
+                            <br><small class="text-muted" th:text="${item.subjectId}">id</small>
+                        </td>
+                        <td><span th:text="${item.subjectType}">type</span></td>
+                        <td>
+                            <span th:text="${item.resourceName}">Resource</span>
+                            <br><small class="text-muted" th:text="${item.resourceUrl}">url</small>
+                        </td>
+                        <td>
+                            <span th:if="${item.assignedCertifier}" th:text="${item.assignedCertifier}">certifier</span>
+                            <span th:unless="${item.assignedCertifier}" class="text-muted">Unassigned</span>
+                        </td>
+                        <td>
+                            <span class="badge-arms"
+                                  th:classappend="${item.attestationStatus.equals('ATTESTED') ? 'badge-arms-active' : (item.attestationStatus.equals('PENDING') ? 'badge-arms-pending' : 'badge-arms-info')}"
+                                  th:text="${item.attestationStatus}">PENDING</span>
+                        </td>
+                        <td>
+                            <a class="btn-arms btn-arms-outline btn-sm"
+                               th:href="@{/campaigns/scope-items/{id}(id=${item.id})}">
+                                <i class="bi bi-eye"></i> View
+                            </a>
+                        </td>
+                    </tr>
+                    <tr th:if="${#lists.isEmpty(items)}">
+                        <td colspan="6">
+                            <div class="empty-state">
+                                <i class="bi bi-inbox"></i>
+                                <p>No scope items discovered yet.</p>
+                            </div>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+        <div class="arms-card-body" th:if="${!#lists.isEmpty(items)}">
+            <div class="text-muted">
+                <i class="bi bi-collection"></i> Total: <span th:text="${#lists.size(items)}">0</span> items
+            </div>
+        </div>
+    </div>
+</main>
+</body>
+</html>

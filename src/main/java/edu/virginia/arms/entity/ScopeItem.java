@@ -25,8 +25,15 @@ import java.util.*;
 @Builder
 public class ScopeItem extends BaseEntity {
 
+    /**
+     * Campaign this scope item belongs to. Set at retrieval time, before a run exists.
+     */
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "campaign_run_id", nullable = false)
+    @JoinColumn(name = "campaign_id")
+    private Campaign campaign;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "campaign_run_id")
     private CampaignRun campaignRun;
 
     /**
@@ -43,6 +50,13 @@ public class ScopeItem extends BaseEntity {
 
     @Column(name = "resource_id", length = 255)
     private String resourceId;
+
+    /**
+     * Unique identifier from the SARM source system.
+     * Used to correlate items across syncs (upsert). Never null for source-fetched items.
+     */
+    @Column(name = "source_id", length = 255, unique = true)
+    private String sourceId;
 
     @Column(name = "resource_label", length = 500)
     private String resourceLabel;

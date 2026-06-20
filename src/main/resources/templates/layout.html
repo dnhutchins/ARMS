@@ -41,7 +41,7 @@
                 <i class="bi bi-bullseye"></i> Campaigns
             </a>
             <a class="sidebar-link" th:href="@{/connectors}"
-               th:classappend="${currentPage == 'connectors' or currentPage == 'connector-form'} ? ' active' : ''">
+               th:classappend="${currentPage == 'connectors' or currentPage == 'connector-form' or currentPage == 'connector-discover' or currentPage == 'connector-items'} ? ' active' : ''">
                 <i class="bi bi-plug"></i> Connectors
             </a>
 

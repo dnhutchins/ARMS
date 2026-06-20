@@ -17,9 +17,15 @@
             <h1 th:text="${campaign.name}">Campaign</h1>
             <p class="page-header-text mb-0" th:text="${campaign.description}"></p>
         </div>
-        <span class="badge-arms"
-              th:classappend="${campaign.active} ? 'badge-arms-active' : 'badge-arms-inactive'"
-              th:text="${campaign.active} ? 'Active' : 'Inactive'">Active</span>
+        <div class="d-flex gap-2 align-items-center">
+            <a th:href="@{/campaigns/{id}/manage-items(id=${campaign.id})}"
+               class="btn btn-sm btn-outline-primary">
+                <i class="bi bi-box-seam"></i> Manage Items In Scope
+            </a>
+            <span class="badge-arms"
+                  th:classappend="${campaign.status.equals('ACTIVE') ? 'badge-arms-active' : (campaign.status.equals('DRAFT') ? 'badge-arms-pending' : 'badge-arms-info')}"
+                  th:text="${campaign.status}">DRAFT</span>
+        </div>
     </div>
 
     <div class="row g-3 mb-4">
@@ -27,6 +33,12 @@
             <div class="arms-card h-100">
                 <div class="arms-card-body">
                     <div class="arms-dl">
+                        <dt>Status</dt>
+                        <dd>
+                            <span class="badge-arms"
+                                  th:classappend="${campaign.status.equals('ACTIVE') ? 'badge-arms-active' : (campaign.status.equals('DRAFT') ? 'badge-arms-pending' : 'badge-arms-info')}"
+                                  th:text="${campaign.status}">DRAFT</span>
+                        </dd>
                         <dt>Type</dt>
                         <dd><span class="badge-arms badge-arms-info" th:text="${campaign.campaignType}">TYPE</span></dd>
                         <dt>Strategy</dt>
@@ -35,8 +47,42 @@
                         <dd th:text="${campaign.interceptBehavior}">—</dd>
                         <dt>Default Action</dt>
                         <dd th:text="${campaign.defaultAction}">—</dd>
-                        <dt>Connector</dt>
-                        <dd th:text="${campaign.connector != null ? campaign.connector.name : 'None'}">None</dd>
+                        <dt>Start Date</dt>
+                        <dd th:text="${campaign.startDate != null ? #temporals.format(campaign.startDate, 'MMM dd, yyyy') : '—'}">—</dd>
+                        <dt>End Date</dt>
+                        <dd th:text="${campaign.endDate != null ? #temporals.format(campaign.endDate, 'MMM dd, yyyy') : '—'}">—</dd>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-4">
+            <div class="arms-card h-100">
+                <div class="arms-card-body">
+                    <div class="arms-dl">
+                        <dt>Campaign Type</dt>
+                        <dd th:text="${campaign.campaignType}">GROUP_ATTESTATION</dd>
+                        <dt>Certifier Strategy</dt>
+                        <dd th:text="${campaign.certifierStrategy}">OWNER</dd>
+                        <dt>Intercept Behavior</dt>
+                        <dd th:text="${campaign.interceptBehavior}">ALLOW_DEFERRAL</dd>
+                        <dt>Remediation Policy</dt>
+                        <dd th:text="${campaign.remediationPolicy}">AUTO_REMEDIATE</dd>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-4">
+            <div class="arms-card h-100">
+                <div class="arms-card-body">
+                    <div class="arms-dl">
+                        <dt>Auto-assign</dt>
+                        <dd th:text="${campaign.autoAssign} ? 'Yes' : 'No'">No</dd>
+                        <dt>Subordinate Orgs</dt>
+                        <dd th:text="${campaign.includeSubordinateOrgs} ? 'Yes' : 'No'">No</dd>
+                        <dt>Reminder Interval</dt>
+                        <dd th:text="${campaign.reminderIntervalDays != null ? campaign.reminderIntervalDays + ' days' : '—'}">—</dd>
+                        <dt>Max Reminders</dt>
+                        <dd th:text="${campaign.maxReminders != null ? campaign.maxReminders : '—'}">—</dd>
                     </div>
                 </div>
             </div>
@@ -48,10 +94,10 @@
                 </div>
                 <div class="arms-card-body">
                     <div class="d-flex flex-wrap gap-2">
-                        <a class="btn-arms btn-arms-orange" th:href="@{/campaigns/{id}/start-run(id=${campaign.id})}">
-                            <i class="bi bi-play-circle"></i> Start Run
+                        <a class="btn-arms btn-arms-orange" th:href="@{/campaigns/{id}/manage-items(id=${campaign.id})}">
+                            <i class="bi bi-box-seam"></i> Manage Items In Scope
                         </a>
-                        <a class="btn-arms btn-arms-outline" th:href="@{/campaigns/{id}/edit(id=${campaign.id})}">
+                        <a class="btn-arms btn-arms-outline" th:href="@{/campaigns/{id}/form(id=${campaign.id})}">
                             <i class="bi bi-pencil"></i> Edit Campaign
                         </a>
                         <form th:action="@{/campaigns/{id}/delete(id=${campaign.id})}" method="post" class="d-inline"
@@ -62,6 +108,24 @@
                         </form>
                     </div>
                 </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Scope Items -->
+    <div class="arms-card">
+        <div class="arms-card-header">
+            <h2 class="arms-card-title"><i class="bi bi-box-seam"></i> Scope Items</h2>
+            <a class="btn-arms btn-arms-outline" th:href="@{/campaigns/{id}/manage-items(id=${campaign.id})}">
+                <i class="bi bi-box-seam"></i> Manage Items In Scope
+            </a>
+        </div>
+        <div class="arms-card-body">
+            <div class="arms-dl">
+                <dt>Confirmed Items</dt>
+                <dd th:text="${confirmedItemCount != null ? confirmedItemCount : 0}">0</dd>
+                <dt>Status</dt>
+                <dd th:text="${campaign.sarmSourceConnector != null ? 'Connected: ' + campaign.sarmSourceConnector.name : 'No connector configured'}">—</dd>
             </div>
         </div>
     </div>
@@ -77,9 +141,9 @@
                     <tr>
                         <th>#</th>
                         <th>Status</th>
-                        <th class="text-center">Total</th>
+                        <th class="text-center">Discovered</th>
+                        <th class="text-center">Attested</th>
                         <th class="text-center">Pending</th>
-                        <th class="text-center">Decided</th>
                         <th>Started</th>
                         <th>Actions</th>
                     </tr>
@@ -89,25 +153,38 @@
                         <td><span class="badge-arms badge-arms-info" th:text="'#' + run.runNumber">#1</span></td>
                         <td>
                             <span class="badge-arms"
-                                  th:classappend="${run.state.equals('active') ? 'badge-arms-active' : (run.state.equals('pending') ? 'badge-arms-pending' : 'badge-arms-info')}"
-                                  th:text="${run.state}">pending</span>
+                                  th:classappend="${run.state.equals('RUNNING') ? 'badge-arms-active' : (run.state.equals('COMPLETED') ? 'badge-arms-pending' : 'badge-arms-info')}"
+                                  th:text="${run.state}">RUNNING</span>
                         </td>
-                        <td class="text-center" th:text="${run.totalItems}">0</td>
-                        <td class="text-center" th:text="${run.pendingItems}">0</td>
-                        <td class="text-center" th:text="${run.decidedItems}">0</td>
+                        <td class="text-center" th:text="${run.discoveredCount}">0</td>
+                        <td class="text-center" th:text="${run.attestedCount}">0</td>
+                        <td class="text-center" th:text="${run.pendingCount}">0</td>
                         <td th:text="${run.startedAt != null ? #temporals.format(run.startedAt, 'MMM dd, yyyy') : '-'}">-</td>
                         <td>
                             <a class="btn-arms btn-arms-outline btn-sm"
                                th:href="@{/campaigns/{id}/runs/{runId}(id=${campaign.id}, runId=${run.id})}">
                                 <i class="bi bi-eye"></i> View
                             </a>
+                            <a class="btn-arms btn-arms-outline btn-sm"
+                               th:href="@{/campaigns/runs/{runId}(runId=${run.id})}">
+                                <i class="bi bi-list-ul"></i> Items
+                            </a>
+                            <span th:if="${run.state.equals('RUNNING')}">
+                                <form th:action="@{/admin/campaigns/{campaignId}/runs/{runId}/close(campaignId=${campaign.id}, runId=${run.id})}"
+                                      method="post" class="d-inline"
+                                      th:onsubmit="'return confirm(\'Close this run?\')'">
+                                    <button class="btn-arms btn-arms-danger btn-sm" type="submit">
+                                        <i class="bi bi-x-circle"></i> Close
+                                    </button>
+                                </form>
+                            </span>
                         </td>
                     </tr>
                     <tr th:if="${recentRuns == null or #lists.isEmpty(recentRuns)}">
                         <td colspan="7">
                             <div class="empty-state">
                                 <i class="bi bi-inbox"></i>
-                                <p>No runs yet. Start a run to begin attesting.</p>
+                                <p>No runs yet. Click Discover to begin.</p>
                             </div>
                         </td>
                     </tr>

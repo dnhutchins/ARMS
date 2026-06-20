@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="en"
+      th:replace="~{layout :: layout(~{::title}, ~{::main})}">
+<head>
+    <title th:text="${pageTitle} + ' — ARMS'">Certifier Source Connector — ARMS</title>
+</head>
+<body>
+<main th:with="currentPage='connector-form'">
+    <div class="arms-breadcrumb">
+        <a th:href="@{/connectors}">Connectors</a>
+        <span class="arms-breadcrumb-sep">/</span>
+        <span class="arms-breadcrumb-current" th:text="${pageTitle}">Certifier Source Connector</span>
+    </div>
+
+    <div class="page-header">
+        <h1 th:text="${pageTitle}">Certifier Source Connector</h1>
+    </div>
+
+    <div th:if="${error}" class="alert-arms alert-arms-danger" role="alert">
+        <i class="bi bi-exclamation-triangle-fill"></i>
+        <span th:text="${error}">Error</span>
+        <a class="ms-auto" style="cursor:pointer" onclick="this.parentElement.remove()">
+            <i class="bi bi-x"></i>
+        </a>
+    </div>
+
+    <div class="arms-card" style="max-width:720px;">
+        <div class="arms-card-header">
+            <h3 class="arms-card-title"><i class="bi bi-person-check"></i> Certifier Source Configuration</h3>
+        </div>
+        <div class="arms-card-body">
+            <form th:action="${action != null ? action : '/connectors/certifier-source'}" th:method="${method != null ? method : 'post'}" th:object="${connector}" method="post">
+                <div class="mb-3">
+                    <label for="name" class="form-label">Name <span class="text-danger">*</span></label>
+                    <input type="text" class="form-control" id="name" th:field="*{name}" required
+                           placeholder="e.g., UVa LDAP"/>
+                    <div class="form-text">A unique name for this connector.</div>
+                </div>
+
+                <div class="mb-3">
+                    <label for="description" class="form-label">Description</label>
+                    <textarea class="form-control" id="description" th:field="*{description}" rows="2"
+                              placeholder="Describe this connector's purpose."></textarea>
+                </div>
+
+                <div class="mb-3">
+                    <label for="subType" class="form-label">Sub-Type <span class="text-danger">*</span></label>
+                    <select class="form-select" id="subType" th:field="*{subType}" required>
+                        <option value="">-- Select type --</option>
+                        <option value="LDAP">LDAP (RFC 4519)</option>
+                        <option value="SCIM">SCIM 2.0</option>
+                    </select>
+                    <div class="form-text">The identity provider protocol used by this connector.</div>
+                </div>
+
+                <div class="mb-3">
+                    <label for="connectionUrl" class="form-label">Connection URL <span class="text-danger">*</span></label>
+                    <input type="url" class="form-control" id="connectionUrl" th:field="*{connectionUrl}" required
+                           placeholder="e.g., ldap://ldap.virginia.edu:389"/>
+                </div>
+
+                <div class="mb-3">
+                    <label for="bindDn" class="form-label">Bind DN</label>
+                    <input type="text" class="form-control" id="bindDn" th:field="*{bindDn}"
+                           placeholder="cn=admin,dc=virginia,dc=edu"/>
+                </div>
+
+                <div class="mb-3">
+                    <label for="userSearchBase" class="form-label">User Search Base</label>
+                    <input type="text" class="form-control" id="userSearchBase" th:field="*{userSearchBase}"
+                           placeholder="ou=people,dc=virginia,dc=edu"/>
+                </div>
+
+                <div class="mb-3">
+                    <label for="userIdAttribute" class="form-label">User ID Attribute</label>
+                    <input type="text" class="form-control" id="userIdAttribute" th:field="*{userIdAttribute}"
+                           placeholder="eppn" value="eppn"/>
+                    <div class="form-text">Attribute used to match users to ScopeItems.</div>
+                </div>
+
+                <hr/>
+                <h5 class="mb-3">Connection Credentials</h5>
+
+                <div class="mb-3">
+                    <label for="credentialsJson" class="form-label">Credentials JSON</label>
+                    <textarea class="form-control" id="credentialsJson" th:field="*{credentialsJson}" rows="3"
+                              placeholder='{"password": "..."}'></textarea>
+                    <div class="form-text">JSON object containing connection credentials. Sensitive values are encrypted at rest.</div>
+                </div>
+
+                <div class="mb-3">
+                    <label for="status" class="form-label">Status</label>
+                    <select class="form-select" id="status" th:field="*{status}">
+                        <option value="ACTIVE">Active</option>
+                        <option value="INACTIVE">Inactive</option>
+                    </select>
+                </div>
+
+                <div class="d-flex gap-2">
+                    <button type="submit" class="btn-arms btn-arms-primary">
+                        <i class="bi bi-check-lg me-1"></i>Save Connector
+                    </button>
+                    <a th:href="@{/connectors}" class="btn-arms btn-arms-outline">Cancel</a>
+                </div>
+            </form>
+        </div>
+    </div>
+</main>
+</body>
+</html>
