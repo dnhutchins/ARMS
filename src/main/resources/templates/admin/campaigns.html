@@ -25,7 +25,6 @@
                     <tr>
                         <th>Campaign</th>
                         <th>Type</th>
-                        <th>Status</th>
                         <th>Strategy</th>
                         <th style="width:140px;">Actions</th>
                     </tr>
@@ -38,11 +37,6 @@
                                th:text="${campaign.name}">Campaign Name</a>
                         </td>
                         <td><span class="badge-arms badge-arms-info" th:text="${campaign.campaignType}">TYPE</span></td>
-                        <td>
-                            <span class="badge-arms"
-                                  th:classappend="${campaign.status.equals('ACTIVE') ? 'badge-arms-active' : (campaign.status.equals('DRAFT') ? 'badge-arms-pending' : 'badge-arms-info')}"
-                                  th:text="${campaign.status}">DRAFT</span>
-                        </td>
                         <td th:text="${campaign.certifierStrategy}">OWNER</td>
                         <td>
                             <a th:href="@{/admin/campaigns/{id}/runs(id=${campaign.id})}"

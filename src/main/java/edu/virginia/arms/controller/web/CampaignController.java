@@ -114,7 +114,6 @@ public class CampaignController {
         form.setAutoAssign(campaign.getAutoAssign());
         form.setIncludeSubordinateOrgs(campaign.getIncludeSubordinateOrgs());
         form.setEmailTemplate(campaign.getEmailTemplate());
-        form.setStatus(campaign.getStatus());
         form.setReminderIntervalDays(campaign.getReminderIntervalDays());
         form.setMaxReminders(campaign.getMaxReminders());
         if (campaign.getSarmSourceConnector() != null) {
@@ -296,7 +295,6 @@ public class CampaignController {
             updateRequest.setAutoAssign(request.getAutoAssign());
             updateRequest.setIncludeSubordinateOrgs(request.getIncludeSubordinateOrgs());
             updateRequest.setEmailTemplate(request.getEmailTemplate());
-            updateRequest.setStatus(request.getStatus());
             updateRequest.setSarmSourceConnectorId(request.getSarmSourceConnectorId());
             updateRequest.setEmailConnectorId(request.getEmailConnectorId());
             updateRequest.setCertifierSourceConnectorId(request.getCertifierSourceConnectorId());

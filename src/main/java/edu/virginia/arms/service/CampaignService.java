@@ -68,7 +68,6 @@ public class CampaignService {
                 .autoAssign(request.getAutoAssign())
                 .includeSubordinateOrgs(request.getIncludeSubordinateOrgs())
                 .emailTemplate(request.getEmailTemplate())
-                .status(request.getStatus() != null ? request.getStatus() : "draft")
                 .build();
 
         if (request.getSarmSourceConnectorId() != null) {
@@ -146,9 +145,6 @@ public class CampaignService {
         }
         if (request.getEmailTemplate() != null) {
             campaign.setEmailTemplate(request.getEmailTemplate());
-        }
-        if (request.getStatus() != null) {
-            campaign.setStatus(request.getStatus());
         }
         if (request.getSarmSourceConnectorId() != null) {
             campaign.setSarmSourceConnector(

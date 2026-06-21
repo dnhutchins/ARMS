@@ -101,7 +101,6 @@ CREATE TABLE arms_campaigns (
     auto_assign BOOLEAN DEFAULT false,
     include_subordinate_orgs BOOLEAN DEFAULT false,
     email_template VARCHAR(500),
-    status VARCHAR(20) DEFAULT 'DRAFT',
     certifier_strategy VARCHAR(50) NOT NULL DEFAULT 'owner',
     intercept_behavior VARCHAR(50) NOT NULL DEFAULT 'advisory',
     default_action VARCHAR(50) NOT NULL DEFAULT 'abstain',
@@ -117,7 +116,6 @@ CREATE TABLE arms_campaigns (
 CREATE INDEX idx_campaigns_sarm_source ON arms_campaigns(sarm_source_connector_id);
 CREATE INDEX idx_campaigns_certifier_source ON arms_campaigns(certifier_source_connector_id);
 CREATE INDEX idx_campaigns_smtp ON arms_campaigns(smtp_connector_id);
-CREATE INDEX idx_campaigns_status ON arms_campaigns(status, deleted_at);
 CREATE INDEX idx_campaigns_active ON arms_campaigns(is_active, deleted_at);
 
 -- =============================================================================

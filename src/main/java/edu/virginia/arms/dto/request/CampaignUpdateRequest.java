@@ -41,9 +41,7 @@ public class CampaignUpdateRequest {
     private Boolean autoAssign;
     private Boolean includeSubordinateOrgs;
 
-    // Email & status
     private String emailTemplate;
-    private String status;
 
     // SARM source connector for scope item retrieval
     private UUID sarmSourceConnectorId;

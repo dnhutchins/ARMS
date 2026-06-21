@@ -26,7 +26,6 @@
                     <tr>
                         <th>Campaign</th>
                         <th>Type</th>
-                        <th>Status</th>
                         <th>Strategy</th>
                         <th class="text-center">Runs</th>
                         <th>Created</th>
@@ -42,11 +41,6 @@
                         </td>
                         <td>
                             <span class="badge-arms badge-arms-info" th:text="${campaign.campaignType}">GROUP_ATTESTATION</span>
-                        </td>
-                        <td>
-                            <span class="badge-arms"
-                                  th:classappend="${campaign.status.equals('ACTIVE') ? 'badge-arms-active' : (campaign.status.equals('DRAFT') ? 'badge-arms-pending' : 'badge-arms-info')}"
-                                  th:text="${campaign.status}">DRAFT</span>
                         </td>
                         <td th:text="${campaign.certifierStrategy}">OWNER</td>
                         <td class="text-center" th:text="${#lists.size(campaign.runs)}">0</td>
@@ -66,7 +60,7 @@
                         </td>
                     </tr>
                     <tr th:if="${campaigns == null or #lists.isEmpty(campaigns)}">
-                        <td colspan="7">
+                        <td colspan="6">
                             <div class="empty-state">
                                 <i class="bi bi-folder2-open"></i>
                                 <p>No campaigns found. Create your first campaign to begin.</p>

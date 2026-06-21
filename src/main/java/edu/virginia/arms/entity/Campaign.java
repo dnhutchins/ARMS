@@ -86,13 +86,6 @@ public class Campaign extends BaseEntity {
     private String emailTemplate;
 
     /**
-     * Campaign status: DRAFT, ACTIVE, COMPLETED, ARCHIVED.
-     */
-    @Column(name = "status", length = 20)
-    @Builder.Default
-    private String status = "DRAFT";
-
-    /**
      * Default certifier assignment strategy: owner, manager, self, random
      */
     @Enumerated(EnumType.STRING)
@@ -173,7 +166,7 @@ public class Campaign extends BaseEntity {
         if (contextData == null) contextData = new HashMap<>();
         if (runs == null) runs = new ArrayList<>();
         if (active == null) active = true;
-        if (status == null) status = "DRAFT";
+
         if (autoAssign == null) autoAssign = false;
         if (includeSubordinateOrgs == null) includeSubordinateOrgs = false;
     }

@@ -22,9 +22,6 @@
                class="btn btn-sm btn-outline-primary">
                 <i class="bi bi-box-seam"></i> Manage Items In Scope
             </a>
-            <span class="badge-arms"
-                  th:classappend="${campaign.status.equals('ACTIVE') ? 'badge-arms-active' : (campaign.status.equals('DRAFT') ? 'badge-arms-pending' : 'badge-arms-info')}"
-                  th:text="${campaign.status}">DRAFT</span>
         </div>
     </div>
 
@@ -33,12 +30,6 @@
             <div class="arms-card h-100">
                 <div class="arms-card-body">
                     <div class="arms-dl">
-                        <dt>Status</dt>
-                        <dd>
-                            <span class="badge-arms"
-                                  th:classappend="${campaign.status.equals('ACTIVE') ? 'badge-arms-active' : (campaign.status.equals('DRAFT') ? 'badge-arms-pending' : 'badge-arms-info')}"
-                                  th:text="${campaign.status}">DRAFT</span>
-                        </dd>
                         <dt>Type</dt>
                         <dd><span class="badge-arms badge-arms-info" th:text="${campaign.campaignType}">TYPE</span></dd>
                         <dt>Strategy</dt>
