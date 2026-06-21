@@ -47,4 +47,10 @@ public class CampaignUpdateRequest {
 
     // SARM source connector for scope item retrieval
     private UUID sarmSourceConnectorId;
+
+    // SMTP connector for sending campaign emails
+    private UUID emailConnectorId;
+
+    // Certifier source connector for resolving certifier identities
+    private UUID certifierSourceConnectorId;
 }

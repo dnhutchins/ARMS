@@ -1,8 +1,6 @@
 package edu.virginia.arms.entity;
 
-import edu.virginia.arms.entity.CertifierSourceConnector;
-import edu.virginia.arms.entity.EmailConnector;
-import edu.virginia.arms.entity.SarmSourceConnector;
+
 import edu.virginia.arms.entity.enums.CampaignType;
 import edu.virginia.arms.entity.enums.CertifierStrategy;
 import edu.virginia.arms.entity.enums.DefaultAction;
@@ -146,6 +144,20 @@ public class Campaign extends BaseEntity {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "sarm_source_connector_id")
     private SarmSourceConnector sarmSourceConnector;
+
+    /**
+     * SMTP email connector for sending campaign notifications.
+     */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "smtp_connector_id")
+    private EmailConnector emailConnector;
+
+    /**
+     * Certifier identity source connector for resolving certifier identities.
+     */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "certifier_source_connector_id")
+    private CertifierSourceConnector certifierSourceConnector;
 
     @OneToMany(mappedBy = "campaign", cascade = CascadeType.ALL, orphanRemoval = true)
     @OrderBy("startedAt DESC")

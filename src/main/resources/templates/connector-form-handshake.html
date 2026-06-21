@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="en"
+      th:replace="~{layout :: layout(~{::title}, ~{::main})}">
+<head>
+    <title th:text="${pageTitle} + ' — ARMS'">Register SARM Connector — ARMS</title>
+</head>
+<body>
+<main th:with="currentPage='connectors'">
+    <div class="arms-breadcrumb">
+        <a th:href="@{/connectors}">Connectors</a>
+        <span class="arms-breadcrumb-sep">/</span>
+        <span class="arms-breadcrumb-current" th:text="${pageTitle}">Register SARM Connector</span>
+    </div>
+
+    <div class="page-header">
+        <h1 th:text="${pageTitle}">Register SARM Connector</h1>
+        <p class="page-header-text">Connect to a SARM-compatible source system. The app will perform a capabilities handshake automatically after registration.</p>
+    </div>
+
+    <div class="arms-card" style="max-width:640px;">
+        <div class="arms-card-header">
+            <h3 class="arms-card-title"><i class="bi bi-plug"></i> Connector Details</h3>
+        </div>
+        <div class="arms-card-body">
+            <form th:action="@{/connectors/register}" th:object="${connector}" method="post">
+                <div class="mb-3">
+                    <label class="form-label" for="name">Name *</label>
+                    <input class="form-control" id="name" th:field="*{name}" required
+                           placeholder="My SARM Source System"/>
+                    <div class="text-danger" th:if="${#fields.hasErrors('name')}" th:errors="*{name}"></div>
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label" for="baseUrl">Base URL *</label>
+                    <input class="form-control" id="baseUrl" th:field="*{baseUrl}" required
+                           placeholder="https://sarm-source.example.com"/>
+                    <div class="text-danger" th:if="${#fields.hasErrors('baseUrl')}" th:errors="*{baseUrl}"></div>
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label" for="bearerToken">Bearer Token *</label>
+                    <input class="form-control" id="bearerToken" th:field="*{bearerToken}" required type="password"
+                           placeholder="eyJhbGciOiJIUzI1NiIs..."/>
+                    <div class="text-danger" th:if="${#fields.hasErrors('bearerToken')}" th:errors="*{bearerToken}"></div>
+                    <div class="form-text">The bearer token used to authenticate with the SARM source system.</div>
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label" for="status">Status</label>
+                    <select class="form-select" id="status" th:field="*{status}">
+                        <option value="ACTIVE">Active</option>
+                        <option value="INACTIVE">Inactive</option>
+                    </select>
+                </div>
+
+                <div class="d-flex gap-2 mt-4">
+                    <button class="btn-arms btn-arms-primary" type="submit">
+                        <i class="bi bi-check-lg"></i> Register &amp; Handshake
+                    </button>
+                    <a class="btn-arms btn-arms-outline" th:href="@{/connectors}">Cancel</a>
+                </div>
+            </form>
+        </div>
+    </div>
+</main>
+</body>
+</html>

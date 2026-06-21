@@ -7,11 +7,16 @@ import edu.virginia.arms.dto.response.SarmScopeItemListResponse;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.http.client.ClientHttpRequestFactory;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestTemplate;
 
+import java.net.HttpURLConnection;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -35,19 +40,28 @@ public class SarmClient {
      * POSTs the AE's capabilities to {baseUrl}/sarm/v1/capabilities
      * and returns the SS's response.
      *
-     * @param baseUrl the source system's base URL (without path)
+     * @param baseUrl       the source system's base URL (without path)
+     * @param bearerToken   bearer token for authentication (may be null)
      * @return the source system's capabilities response
      * @throws RestClientException if the handshake fails
      */
-    public SarmCapabilitiesResponse capabilitiesHandshake(String baseUrl) {
+    public SarmCapabilitiesResponse capabilitiesHandshake(String baseUrl, String bearerToken) {
         String url = baseUrl + "/sarm/v1/capabilities";
         SarmCapabilitiesRequest request = SarmCapabilitiesRequest.aeMinimal();
 
         log.info("SARM handshake: POST {} (AE minimal)", url);
 
+        HttpHeaders headers = new HttpHeaders();
+        headers.setAccept(List.of(MediaType.APPLICATION_JSON));
+        if (bearerToken != null && !bearerToken.isBlank()) {
+            headers.set("Authorization", "Bearer " + bearerToken);
+        }
+
+        HttpEntity<SarmCapabilitiesRequest> httpEntity = new HttpEntity<>(request, headers);
+
         SarmCapabilitiesResponse response = restTemplate.postForObject(
                 url,
-                request,
+                httpEntity,
                 SarmCapabilitiesResponse.class
         );
 
@@ -61,6 +75,13 @@ public class SarmClient {
     }
 
     /**
+     * Overload without bearer token for backward compatibility.
+     */
+    public SarmCapabilitiesResponse capabilitiesHandshake(String baseUrl) {
+        return capabilitiesHandshake(baseUrl, null);
+    }
+
+    /**
      * Fetch all scope items from the source system via pagination.
      * Uses page size 1000 (the SARM source system's maximum) and loops
      * through pages until all items are retrieved.
@@ -69,12 +90,19 @@ public class SarmClient {
      * @return list of all scope items
      */
     public List<SarmScopeItem> fetchScopeItems(String baseUrl) {
+        return fetchScopeItems(baseUrl, null);
+    }
+
+    /**
+     * Fetch all scope items from the source system via pagination with optional bearer token.
+     */
+    public List<SarmScopeItem> fetchScopeItems(String baseUrl, String bearerToken) {
         List<SarmScopeItem> allItems = new ArrayList<>();
         int startIndex = 1;
         int pageSize = 1000;
 
         while (true) {
-            SarmScopeItemListResponse response = fetchScopeItems(baseUrl, startIndex, pageSize);
+            SarmScopeItemListResponse response = fetchScopeItems(baseUrl, startIndex, pageSize, bearerToken);
             List<SarmScopeItem> resources = response.getResources();
             if (resources == null || resources.isEmpty()) {
                 break;
@@ -108,13 +136,30 @@ public class SarmClient {
      * @return paginated list response
      */
     public SarmScopeItemListResponse fetchScopeItems(String baseUrl, int startIndex, int count) {
+        return fetchScopeItems(baseUrl, startIndex, count, null);
+    }
+
+    /**
+     * Fetch scope items from the source system with pagination and optional bearer token.
+     */
+    public SarmScopeItemListResponse fetchScopeItems(String baseUrl, int startIndex, int count, String bearerToken) {
         String url = baseUrl + "/sarm/v1/ScopeItems?startIndex=" + startIndex + "&count=" + count;
         log.info("SARM scope discovery: GET {}", url);
 
-        SarmScopeItemListResponse response = restTemplate.getForObject(
+        HttpHeaders headers = new HttpHeaders();
+        headers.setAccept(List.of(MediaType.APPLICATION_JSON));
+        if (bearerToken != null && !bearerToken.isBlank()) {
+            headers.set("Authorization", "Bearer " + bearerToken);
+        }
+
+        HttpEntity<Void> httpEntity = new HttpEntity<>(headers);
+
+        SarmScopeItemListResponse response = restTemplate.exchange(
                 url,
+                org.springframework.http.HttpMethod.GET,
+                httpEntity,
                 SarmScopeItemListResponse.class
-        );
+        ).getBody();
 
         if (response == null) {
             throw new RestClientException("Source system returned null response to scope discovery");

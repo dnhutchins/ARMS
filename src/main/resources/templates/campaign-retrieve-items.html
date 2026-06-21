@@ -18,51 +18,266 @@
         <h1 class="mb-0">Manage Scope Items</h1>
         <span class="badge-arms badge-arms-info">Review &amp; Confirm</span>
     </div>
-    <p class="page-header-text mb-0">Items from <strong th:text="${connectorName}">the source connector</strong> appear below. Confirm to persist new items to the database, or discard to abandon.</p>
+    <p class="page-header-text mb-0">
+        Items from <strong th:text="${connectorName}">the source connector</strong> are compared against what's stored in ARMS below.
+        Confirm to sync the delta.
+    </p>
 
-    <!-- Summary -->
+    <!-- Summary Cards -->
     <div class="row g-3 mb-4">
         <div class="col-sm-3">
             <div class="stat-card blue-accent">
-                <div class="stat-card-value" th:text="${pendingItems != null ? pendingItems.size() : 0}">0</div>
-                <div class="stat-card-label">New Items (Pending)</div>
+                <div class="stat-card-value" th:text="${delta.newItems != null ? delta.newItems.size() : 0}">0</div>
+                <div class="stat-card-label">New Items</div>
+            </div>
+        </div>
+        <div class="col-sm-3">
+            <div class="stat-card red-accent">
+                <div class="stat-card-value" th:text="${delta.removedItems != null ? delta.removedItems.size() : 0}">0</div>
+                <div class="stat-card-label">Removed Items</div>
+            </div>
+        </div>
+        <div class="col-sm-3">
+            <div class="stat-card yellow-accent">
+                <div class="stat-card-value" th:text="${delta.changedItems != null ? delta.changedItems.size() : 0}">0</div>
+                <div class="stat-card-label">Changed Items</div>
             </div>
         </div>
         <div class="col-sm-3">
             <div class="stat-card green-accent">
-                <div class="stat-card-value" th:text="${confirmedItemCount != null ? confirmedItemCount : 0}">0</div>
-                <div class="stat-card-label">Already Confirmed</div>
+                <div class="stat-card-value" th:text="${delta.unchangedItems != null ? delta.unchangedItems.size() : 0}">0</div>
+                <div class="stat-card-label">Unchanged</div>
             </div>
         </div>
     </div>
 
     <!-- Action bar -->
-    <div class="d-flex gap-2 mb-3">
+    <div class="d-flex flex-wrap gap-2 mb-3">
         <form th:action="@{/campaigns/{id}/read-from-source(id=${campaign.id})}" method="post" class="d-inline"
-              th:onsubmit="'return confirm(\'Read from source and replace ' + (pendingItems != null ? pendingItems.size() : 0) + ' pending items?\')'">
+              th:onsubmit="'return confirm(\'Read from source and refresh the delta?\')'">
             <button class="btn-arms btn-arms-outline" type="submit">
                 <i class="bi bi-arrow-clockwise"></i> Read from Source System
             </button>
         </form>
         <form th:action="@{/campaigns/{id}/confirm(id=${campaign.id})}" method="post" class="d-inline"
-              th:onsubmit="'return confirm(\'Confirm and persist ' + (pendingItems != null ? pendingItems.size() : 0) + ' new items to the database?\')'">
+              th:if="${!delta.isUnchanged()}"
+              th:onsubmit="'return confirm(\'Sync ' + ${delta.changeCount} + ' changes to ARMS?\')'">
             <button class="btn-arms btn-arms-primary" type="submit">
-                <i class="bi bi-check-circle"></i> Confirm &amp; Persist
-            </button>
-        </form>
-        <form th:action="@{/campaigns/{id}/discard(id=${campaign.id})}" method="post" class="d-inline"
-              th:onsubmit="'return confirm(\'Discard all ' + (pendingItems != null ? pendingItems.size() : 0) + ' pending items?\')'">
-            <button class="btn-arms btn-arms-danger" type="submit">
-                <i class="bi bi-x-circle"></i> Discard All
+                <i class="bi bi-check-circle"></i> Confirm &amp; Sync
             </button>
         </form>
         <a class="btn-arms btn-arms-outline" th:href="@{/campaigns/{id}(id=${campaign.id})}">Back to Campaign</a>
     </div>
 
-    <!-- DB Items (already confirmed) -->
-    <div class="arms-card mb-3" th:if="${dbItems != null and !dbItems.isEmpty()}">
+    <!-- ==================== NEW ITEMS ==================== -->
+    <div class="arms-card mb-3" th:if="${delta.newItems != null and !delta.newItems.isEmpty()}">
         <div class="arms-card-header">
-            <h2 class="arms-card-title"><i class="bi bi-box-seam"></i> Items in Database (<span th:text="${#lists.size(dbItems)}">0</span>)</h2>
+            <h2 class="arms-card-title">
+                <i class="bi bi-plus-circle"></i> New Items from Source
+                (<span th:text="${#lists.size(delta.newItems)}">0</span> items will be added)
+            </h2>
+        </div>
+        <div class="arms-card-body">
+            <div class="table-responsive">
+                <table class="table table-hover table-striped mb-0">
+                    <thead>
+                    <tr>
+                        <th style="width:3rem;">#</th>
+                        <th>Subject</th>
+                        <th>Resource</th>
+                        <th>Certifier</th>
+                        <th>Context</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    <tr th:each="item, iterStat : ${delta.newItems}">
+                        <td th:text="${iterStat.count}">1</td>
+                        <td>
+                            <div th:text="${item.subjectLabel}">subject@example.edu</div>
+                            <small class="text-muted" th:text="${item.subjectId}">subject-id</small>
+                        </td>
+                        <td>
+                            <div th:text="${item.resourceLabel ?: '—'}">Resource</div>
+                            <small class="text-muted" th:text="${item.resourceId ?: '—'}">resource-id</small>
+                        </td>
+                        <td th:text="${item.certifierHint ?: '—'}">certifier</td>
+                        <td>
+                            <span th:if="${item.sourceContextData != null and !item.sourceContextData.isEmpty()}"
+                                  class="badge-arms badge-arms-info"
+                                  title="Click to expand"
+                                  data-bs-toggle="popover"
+                                  data-bs-content=""
+                                  th:data-context-ref="'#ctx-new-' + ${iterStat.index}">
+                                <i class="bi bi-info-circle"></i> Context
+                            </span>
+                            <span th:if="${item.sourceContextData != null and !item.sourceContextData.isEmpty()}"
+                                  th:id="'ctx-new-' + ${iterStat.index}"
+                                  th:text="${item.sourceContextData}"
+                                  style="display:none;"></span>
+                            <span th:else="${true}" class="text-muted">—</span>
+                        </td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== REMOVED ITEMS ==================== -->
+    <div class="arms-card mb-3" th:if="${delta.removedItems != null and !delta.removedItems.isEmpty()}">
+        <div class="arms-card-header bg-danger-subtle">
+            <h2 class="arms-card-title">
+                <i class="bi bi-dash-circle"></i> Removed from Source
+                (<span th:text="${#lists.size(delta.removedItems)}">0</span> items will be soft-deleted)
+            </h2>
+        </div>
+        <div class="arms-card-body">
+            <div class="table-responsive">
+                <table class="table table-hover table-striped mb-0">
+                    <thead>
+                    <tr>
+                        <th style="width:3rem;">#</th>
+                        <th>Subject</th>
+                        <th>Resource</th>
+                        <th>Certifier</th>
+                        <th>Local Status</th>
+                        <th>Local Decision</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    <tr th:each="item, iterStat : ${delta.removedItems}">
+                        <td th:text="${iterStat.count}">1</td>
+                        <td>
+                            <div th:text="${item.subjectLabel}">subject@example.edu</div>
+                            <small class="text-muted" th:text="${item.subjectId}">subject-id</small>
+                        </td>
+                        <td>
+                            <div th:text="${item.resourceLabel ?: '—'}">Resource</div>
+                            <small class="text-muted" th:text="${item.resourceId ?: '—'}">resource-id</small>
+                        </td>
+                        <td th:text="${item.certifierHint ?: '—'}">certifier</td>
+                        <td>
+                            <span class="badge-arms"
+                                  th:classappend="${item.localStatus.equals('decided') ? 'badge-arms-active' : 'badge-arms-pending'}"
+                                  th:text="${item.localStatus}">pending</span>
+                        </td>
+                        <td>
+                            <span th:if="${item.localDecision}" th:text="${item.localDecision}">APPROVE</span>
+                            <span th:unless="${item.localDecision}" class="text-muted">—</span>
+                        </td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== CHANGED ITEMS ==================== -->
+    <div class="arms-card mb-3" th:if="${delta.changedItems != null and !delta.changedItems.isEmpty()}">
+        <div class="arms-card-header bg-warning-subtle">
+            <h2 class="arms-card-title">
+                <i class="bi bi-pencil"></i> Changed Items
+                (<span th:text="${#lists.size(delta.changedItems)}">0</span> items have field-level differences)
+            </h2>
+        </div>
+        <div class="arms-card-body">
+            <div class="table-responsive">
+                <table class="table table-hover table-striped mb-0">
+                    <thead>
+                    <tr>
+                        <th style="width:3rem;">#</th>
+                        <th>Subject</th>
+                        <th>Resource</th>
+                        <th>Certifier</th>
+                        <th>Local Status</th>
+                        <th>Fields Changed</th>
+                        <th>Actions</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    <tr th:each="item, iterStat : ${delta.changedItems}">
+                        <td th:text="${iterStat.count}">1</td>
+                        <td>
+                            <div th:text="${item.subjectLabel}">subject@example.edu</div>
+                            <small class="text-muted" th:text="${item.subjectId}">subject-id</small>
+                        </td>
+                        <td>
+                            <div th:text="${item.resourceLabel ?: '—'}">Resource</div>
+                            <small class="text-muted" th:text="${item.resourceId ?: '—'}">resource-id</small>
+                        </td>
+                        <td th:text="${item.certifierHint ?: '—'}">certifier</td>
+                        <td>
+                            <span class="badge-arms"
+                                  th:classappend="${item.localStatus.equals('decided') ? 'badge-arms-active' : 'badge-arms-pending'}"
+                                  th:text="${item.localStatus}">pending</span>
+                        </td>
+                        <td>
+                            <div class="d-flex flex-column gap-1">
+                                <span th:each="entry : ${item.fieldChanges}"
+                                      class="badge-arms badge-arms-info badge-sm"
+                                      th:title="${entry.value.oldValue} → ${entry.value.newValue}"
+                                      th:text="${entry.key + ': ' + entry.value.oldValue + ' → ' + entry.value.newValue}">
+                                    field: old → new
+                                </span>
+                            </div>
+                        </td>
+                        <td>
+                            <button type="button"
+                                    class="btn-arms btn-arms-outline btn-sm"
+                                    data-bs-toggle="collapse"
+                                    th:data-bs-target="'#details-' + ${iterStat.index}"
+                                    aria-expanded="false">
+                                <i class="bi bi-eye"></i> Details
+                            </button>
+                        </td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <!-- Expandable detail rows for changed items -->
+            <div th:each="item, iterStat : ${delta.changedItems}"
+                 th:id="'details-' + ${iterStat.index}"
+                 class="collapse mt-2">
+                <div class="arms-card-body bg-light">
+                    <h6 class="mb-2">
+                        Field Changes for:
+                        <strong th:text="${item.subjectLabel}">Subject</strong>
+                        <small class="text-muted" th:text="' (ID: ' + ${item.sourceId} + ')'"></small>
+                    </h6>
+                    <div class="table-responsive">
+                        <table class="table table-sm table-bordered mb-0">
+                            <thead>
+                            <tr>
+                                <th style="width:180px;">Field</th>
+                                <th style="width:200px;">Current (ARMS)</th>
+                                <th>Source System</th>
+                            </tr>
+                            </thead>
+                            <tbody>
+                            <tr th:each="entry : ${item.fieldChanges}">
+                                <td><strong th:text="${entry.value.field}">Field Name</strong></td>
+                                <td><code th:text="${entry.value.oldValue}">old value</code></td>
+                                <td><code th:text="${entry.value.newValue}">new value</code></td>
+                            </tr>
+                            <tr th:if="${#maps.isEmpty(item.fieldChanges)}">
+                                <td colspan="3" class="text-muted text-center">No field changes detected</td>
+                            </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== UNCHANGED / DB ITEMS ==================== -->
+    <div class="arms-card mb-3" th:if="${delta.unchangedItems != null and !delta.unchangedItems.isEmpty()}">
+        <div class="arms-card-header">
+            <h2 class="arms-card-title">
+                <i class="bi bi-check2-square"></i> Unchanged Items
+                (<span th:text="${#lists.size(delta.unchangedItems)}">0</span> — no changes)
+            </h2>
         </div>
         <div class="arms-card-body">
             <div class="table-responsive">
@@ -74,38 +289,29 @@
                         <th>Resource</th>
                         <th>Certifier</th>
                         <th>Status</th>
-                        <th>Context</th>
+                        <th>Decision</th>
                     </tr>
                     </thead>
                     <tbody>
-                    <tr th:each="item, iterStat : ${dbItems}" style="background-color: #f8f9fa;">
+                    <tr th:each="item, iterStat : ${delta.unchangedItems}" style="background-color: #f8f9fa;">
                         <td th:text="${iterStat.count}">1</td>
                         <td>
                             <div th:text="${item.subjectLabel}">subject@example.edu</div>
                             <small class="text-muted" th:text="${item.subjectId}">subject-id</small>
                         </td>
                         <td>
-                            <div th:text="${item.resourceLabel}">https://example.service</div>
-                            <small class="text-muted" th:text="${item.resourceId}">resource-id</small>
+                            <div th:text="${item.resourceLabel ?: '—'}">Resource</div>
+                            <small class="text-muted" th:text="${item.resourceId ?: '—'}">resource-id</small>
                         </td>
-                        <td th:text="${item.assignedCertifierId}">certifier</td>
+                        <td th:text="${item.certifierHint ?: '—'}">certifier</td>
                         <td>
-                            <span class="badge-arms badge-arms-info" th:text="${item.status}">pending</span>
+                            <span class="badge-arms"
+                                  th:classappend="${item.localStatus.equals('decided') ? 'badge-arms-active' : 'badge-arms-pending'}"
+                                  th:text="${item.localStatus}">pending</span>
                         </td>
                         <td>
-                            <span th:if="${item.contextData != null and !item.contextData.isEmpty()}"
-                                  class="badge-arms badge-arms-info"
-                                  title="Click to expand"
-                                  data-bs-toggle="popover"
-                                  data-bs-content=""
-                                  th:data-context-ref="'#ctx-db-' + ${iterStat.index}">
-                                <i class="bi bi-info-circle"></i> Context
-                            </span>
-                            <span th:if="${item.contextData != null and !item.contextData.isEmpty()}"
-                                  th:id="'ctx-db-' + ${iterStat.index}"
-                                  th:text="${item.contextData}"
-                                  style="display:none;"></span>
-                            <span th:else="${true}" class="text-muted">—</span>
+                            <span th:if="${item.localDecision}" th:text="${item.localDecision}">APPROVE</span>
+                            <span th:unless="${item.localDecision}" class="text-muted">—</span>
                         </td>
                     </tr>
                     </tbody>
@@ -114,59 +320,11 @@
         </div>
     </div>
 
-    <!-- Pending items (from source, not yet persisted) -->
-    <div class="arms-card" th:if="${pendingItems != null and !pendingItems.isEmpty()}">
-        <div class="arms-card-header">
-            <h2 class="arms-card-title"><i class="bi bi-cloud-download"></i> New Items from Source (<span th:text="${#lists.size(pendingItems)}">0</span>)</h2>
-        </div>
-        <div class="arms-card-body">
-            <div class="table-responsive">
-                <table class="table table-hover table-striped mb-0">
-                    <thead>
-                    <tr>
-                        <th style="width:3rem;">#</th>
-                        <th>Subject</th>
-                        <th>Resource</th>
-                        <th>Certifier</th>
-                        <th>Context</th>
-                    </tr>
-                    </thead>
-                    <tbody>
-                    <tr th:each="item, iterStat : ${pendingItems}">
-                        <td th:text="${iterStat.count}">1</td>
-                        <td>
-                            <div th:text="${item.subjectLabel}">subject@example.edu</div>
-                            <small class="text-muted" th:text="${item.subjectId}">subject-id</small>
-                        </td>
-                        <td>
-                            <div th:text="${item.resourceLabel}">https://example.service</div>
-                            <small class="text-muted" th:text="${item.resourceId}">resource-id</small>
-                        </td>
-                        <td th:text="${item.certifierHint}">certifier@example.edu</td>
-                        <td>
-                            <span th:if="${item.contextData != null and !item.contextData.isEmpty()}"
-                                  class="badge-arms badge-arms-info"
-                                  title="Click to expand"
-                                  data-bs-toggle="popover"
-                                  data-bs-content=""
-                                  th:data-context-ref="'#ctx-pend-' + ${iterStat.index}">
-                                <i class="bi bi-info-circle"></i> Context
-                            </span>
-                            <span th:if="${item.contextData != null and !item.contextData.isEmpty()}"
-                                  th:id="'ctx-pend-' + ${iterStat.index}"
-                                  th:text="${item.contextData}"
-                                  style="display:none;"></span>
-                            <span th:else="${true}" class="text-muted">—</span>
-                        </td>
-                    </tr>
-                    </tbody>
-                </table>
-            </div>
-        </div>
-    </div>
-
-    <!-- Empty state -->
-    <div class="arms-card" th:if="${(pendingItems == null or pendingItems.isEmpty()) and (dbItems == null or dbItems.isEmpty())}">
+    <!-- ==================== EMPTY STATE ==================== -->
+    <div class="arms-card" th:if="${(delta.newItems == null or delta.newItems.isEmpty())
+            and (delta.removedItems == null or delta.removedItems.isEmpty())
+            and (delta.changedItems == null or delta.changedItems.isEmpty())
+            and (delta.unchangedItems == null or delta.unchangedItems.isEmpty())}">
         <div class="arms-card-body text-center py-4 text-muted">
             <p class="mb-0">No items yet. Click "Read from Source System" to fetch from the SARM source, or configure a source connector for this campaign.</p>
         </div>
@@ -175,6 +333,7 @@
     <!-- Scripts -->
     <script>
         document.addEventListener('DOMContentLoaded', function () {
+            // Initialize popovers for context data
             var popoverTriggerList = [].slice.call(document.querySelectorAll('[data-bs-toggle="popover"]'));
             popoverTriggerList.forEach(function (el) {
                 var ref = el.getAttribute('data-context-ref');

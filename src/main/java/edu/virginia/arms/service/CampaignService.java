@@ -13,8 +13,10 @@ import edu.virginia.arms.entity.enums.DefaultAction;
 import edu.virginia.arms.repository.CampaignRepository;
 import edu.virginia.arms.repository.CampaignRunRepository;
 import edu.virginia.arms.repository.DecisionRepository;
+import edu.virginia.arms.repository.EmailConnectorRepository;
 import edu.virginia.arms.repository.SarmSourceConnectorRepository;
 import edu.virginia.arms.repository.ScopeItemRepository;
+import edu.virginia.arms.repository.CertifierSourceConnectorRepository;
 import edu.virginia.arms.exception.ResourceNotFoundException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -43,6 +45,8 @@ public class CampaignService {
     private final DecisionRepository decisionRepository;
     private final AuditService auditService;
     private final SarmSourceConnectorRepository sarmSourceConnectorRepository;
+    private final EmailConnectorRepository emailConnectorRepository;
+    private final CertifierSourceConnectorRepository certifierSourceConnectorRepository;
     private final ConnectorService connectorService;
 
     @Transactional
@@ -71,6 +75,18 @@ public class CampaignService {
             campaign.setSarmSourceConnector(
                     sarmSourceConnectorRepository.findById(request.getSarmSourceConnectorId())
                             .orElseThrow(() -> new ResourceNotFoundException("SARM Source Connector", request.getSarmSourceConnectorId().toString())));
+        }
+
+        if (request.getEmailConnectorId() != null) {
+            campaign.setEmailConnector(
+                    emailConnectorRepository.findById(request.getEmailConnectorId())
+                            .orElseThrow(() -> new ResourceNotFoundException("Email Connector", request.getEmailConnectorId().toString())));
+        }
+
+        if (request.getCertifierSourceConnectorId() != null) {
+            campaign.setCertifierSourceConnector(
+                    certifierSourceConnectorRepository.findById(request.getCertifierSourceConnectorId())
+                            .orElseThrow(() -> new ResourceNotFoundException("Certifier Source Connector", request.getCertifierSourceConnectorId().toString())));
         }
 
         campaign = campaignRepository.save(campaign);
@@ -140,6 +156,22 @@ public class CampaignService {
                             .orElseThrow(() -> new ResourceNotFoundException("SARM Source Connector", request.getSarmSourceConnectorId().toString())));
         } else {
             campaign.setSarmSourceConnector(null);
+        }
+
+        if (request.getEmailConnectorId() != null) {
+            campaign.setEmailConnector(
+                    emailConnectorRepository.findById(request.getEmailConnectorId())
+                            .orElseThrow(() -> new ResourceNotFoundException("Email Connector", request.getEmailConnectorId().toString())));
+        } else {
+            campaign.setEmailConnector(null);
+        }
+
+        if (request.getCertifierSourceConnectorId() != null) {
+            campaign.setCertifierSourceConnector(
+                    certifierSourceConnectorRepository.findById(request.getCertifierSourceConnectorId())
+                            .orElseThrow(() -> new ResourceNotFoundException("Certifier Source Connector", request.getCertifierSourceConnectorId().toString())));
+        } else {
+            campaign.setCertifierSourceConnector(null);
         }
 
         campaign = campaignRepository.save(campaign);

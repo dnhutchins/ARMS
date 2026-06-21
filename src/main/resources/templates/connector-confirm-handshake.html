@@ -5,7 +5,7 @@
     <title>Confirm Handshake — ARMS</title>
 </head>
 <body>
-<main th:with="currentPage='connector-form'">
+<main th:with="currentPage='connectors'">
     <div class="arms-breadcrumb">
         <a th:href="@{/connectors}">Connectors</a>
         <span class="arms-breadcrumb-sep">/</span>
@@ -14,6 +14,7 @@
 
     <div class="page-header">
         <h1>Confirm Handshake — <span th:text="${connector.name}">Connector</span></h1>
+        <p class="page-header-text">Review the source system's capabilities before saving the connector.</p>
     </div>
 
     <div th:if="${error}" class="alert alert-danger" role="alert">
@@ -22,7 +23,27 @@
 
     <div class="arms-card" style="max-width:720px;">
         <div class="arms-card-header">
-            <h3 class="arms-card-title"><i class="bi bi-plug-circle-check"></i> Source System Capabilities</h3>
+            <h3 class="arms-card-title"><i class="bi bi-plug-circle-check"></i> Connector Details</h3>
+        </div>
+        <div class="arms-card-body">
+            <dl class="arms-dl mb-4">
+                <dt>Name</dt>
+                <dd th:text="${connector.name}">Connector Name</dd>
+
+                <dt>Base URL</dt>
+                <dd>
+                    <a th:href="${connector.baseUrl}" target="_blank" th:text="${connector.baseUrl}" class="text-decoration-none">https://example.com</a>
+                </dd>
+
+                <dt>Authentication</dt>
+                <dd>Bearer Token</dd>
+            </dl>
+        </div>
+    </div>
+
+    <div class="arms-card mt-3" style="max-width:720px;">
+        <div class="arms-card-header">
+            <h3 class="arms-card-title"><i class="bi bi-gear-wide-connected"></i> Source System Capabilities</h3>
         </div>
         <div class="arms-card-body">
             <dl class="arms-dl mb-4">
@@ -39,7 +60,7 @@
                 <dd>
                     <span th:if="${handshakeResponse['events'] != null and !#lists.isEmpty(handshakeResponse['events'])}">
                         <span th:each="evt,iter : ${handshakeResponse['events']}"
-                              class="badge-arms badge-arms-info me-1" th:text="${evt}">event</span>
+                              class="badge-arms badge-arms-info me-1 mb-1 d-inline-block" th:text="${evt}">event</span>
                     </span>
                     <span th:unless="${handshakeResponse['events'] != null and !#lists.isEmpty(handshakeResponse['events'])}">
                         None declared
@@ -60,9 +81,9 @@
             <form th:action="@{/connectors/{id}/confirm-handshake(id=${connector.id})}" method="post">
                 <div class="d-flex gap-2">
                     <button class="btn-arms btn-arms-primary" type="submit">
-                        <i class="bi bi-check-lg"></i> Confirm &amp; Activate
+                        <i class="bi bi-check-lg"></i> Save Connector
                     </button>
-                    <a class="btn-arms btn-arms-outline" th:href="@{/connectors}">Cancel</a>
+                    <a class="btn-arms btn-arms-outline" th:href="@{/connectors}">Cancel &amp; Discard</a>
                 </div>
             </form>
         </div>

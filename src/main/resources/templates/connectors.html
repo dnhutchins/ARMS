@@ -39,9 +39,8 @@
                     <tr>
                         <th>Name</th>
                         <th>Type</th>
-                        <th>Description</th>
-                        <th>Primary</th>
-                        <th>Secondary</th>
+                        <th>Base URL</th>
+                        <th>Authentication</th>
                         <th>Status</th>
                         <th>Actions</th>
                     </tr>
@@ -49,18 +48,19 @@
                 <tbody>
                     <tr th:each="c : ${connectors}">
                         <td>
-                            <i class="bi" th:class="${CONNECTOR_TYPE_ICONS[c.connectorType] ?: 'bi-plug'}"></i>
-                            <a th:href="@{'/connectors/' + ${c.id} + '/edit?type=' + ${c.connectorType}}"
+                            <i class="bi bi-globe fs-5 text-info"></i>
+                            <a th:href="@{'/connectors/' + ${c.id} + '/edit'}"
                                th:text="${c.name}" class="text-decoration-none" style="color:var(--uva-blue);"></a>
                         </td>
                         <td>
-                            <span class="badge-arms"
-                                  th:classappend="${CONNECTOR_TYPE_BADGES[c.connectorType]}"
-                                  th:text="${c.displayType}"></span>
+                            <span class="badge-arms badge-arms-info">SARM Source</span>
                         </td>
-                        <td class="text-muted" th:text="${c.description}"></td>
-                        <td th:text="${c.detailField1}"></td>
-                        <td th:text="${c.detailField2}"></td>
+                        <td>
+                            <a th:href="${c.detailField1}" target="_blank" th:text="${c.detailField1}" class="text-decoration-none text-muted" style="font-size:0.9em;"></a>
+                        </td>
+                        <td>
+                            <span class="badge-arms badge-arms-warning">Bearer Token</span>
+                        </td>
                         <td>
                             <span class="badge-arms"
                                   th:classappend="${c.active} ? 'badge-arms-active' : 'badge-arms-inactive'"
@@ -68,17 +68,16 @@
                         </td>
                         <td>
                             <div class="btn-group btn-group-sm">
-                                <a th:href="@{'/connectors/' + ${c.id} + '/edit?type=' + ${c.connectorType}}"
+                                <a th:href="@{'/connectors/' + ${c.id} + '/edit'}"
                                    class="btn btn-outline-primary btn-sm" title="Edit">
                                     <i class="bi bi-pencil"></i>
                                 </a>
-                                <a th:href="@{'/connectors/' + ${c.id} + '/test?type=' + ${c.connectorType}}"
-                                   class="btn btn-outline-info btn-sm" title="Test">
-                                    <i class="bi bi-activity"></i>
+                                <a th:href="@{'/connectors/' + ${c.id} + '/handshake'}"
+                                   class="btn btn-outline-info btn-sm" title="Re-handshake">
+                                    <i class="bi bi-gear"></i>
                                 </a>
                                 <form th:action="@{'/connectors/' + ${c.id}}" method="post" class="d-inline">
                                     <input type="hidden" name="_method" value="DELETE"/>
-                                    <input type="hidden" name="type" th:value="${c.connectorType}"/>
                                     <button type="submit" class="btn btn-outline-danger btn-sm"
                                             title="Delete"
                                             th:onclick="'return confirm(\'Delete connector ' + @{${c.name}} + '?\');'">
@@ -89,7 +88,7 @@
                         </td>
                     </tr>
                     <tr th:if="${#lists.isEmpty(connectors)}">
-                        <td colspan="7" class="text-center text-muted py-4">
+                        <td colspan="6" class="text-center text-muted py-4">
                             <i class="bi bi-plug d-block fs-3 mb-2"></i>
                             No connectors configured. Click "New Connector" to get started.
                         </td>

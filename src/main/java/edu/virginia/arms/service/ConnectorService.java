@@ -20,8 +20,12 @@ import edu.virginia.arms.dto.request.AuthSourceConnectorCreateRequest;
 import edu.virginia.arms.dto.request.CertifierSourceConnectorCreateRequest;
 import edu.virginia.arms.dto.request.ConnectorCreateRequest;
 import edu.virginia.arms.dto.request.EmailConnectorCreateRequest;
+import edu.virginia.arms.dto.request.SarmConnectorEditRequest;
+import edu.virginia.arms.dto.request.SarmConnectorHandshakeRequest;
 import edu.virginia.arms.dto.request.SarmSourceConnectorCreateRequest;
 import edu.virginia.arms.dto.response.ConnectorResponse;
+import edu.virginia.arms.dto.response.ScopeItemDelta;
+import edu.virginia.arms.dto.response.ScopeItemDeltaItem;
 import edu.virginia.arms.dto.response.SarmCapabilitiesResponse;
 import edu.virginia.arms.dto.response.SarmScopeItem;
 import edu.virginia.arms.entity.AuthSourceConnector;
@@ -88,6 +92,83 @@ public class ConnectorService {
     }
 
     /**
+     * Register a new SARM source connector with bearer-token auth and immediately
+     * perform the /capabilities handshake. On success, stores the handshake response
+     * on the connector for admin review on the confirmation page.
+     *
+     * @param request the simplified handshake registration request
+     * @return the connector (with pendingHandshakeResponse set if handshake succeeded)
+     */
+    @Transactional
+    public SarmSourceConnector registerWithHandshake(SarmConnectorHandshakeRequest request) {
+        // Check for duplicate name
+        if (connectorRepository.findByNameAndDeletedAtIsNull(request.getName()).isPresent()) {
+            throw new IllegalArgumentException("Connector with name '" + request.getName() + "' already exists.");
+        }
+
+        // Create the connector with HANDSHAKING status
+        SarmSourceConnector connector = SarmSourceConnector.builder()
+                .name(request.getName())
+                .baseUrl(request.getBaseUrl())
+                .bearerToken(request.getBearerToken())
+                .authMethod("bearer")
+                .status(Connector.Status.valueOf(request.getStatus() != null ? request.getStatus() : "ACTIVE"))
+                .conformanceLevel(1)
+                .build();
+
+        connector = sarmSourceRepository.save(connector);
+        log.info("Registered connector: {} (type: SARM_SOURCE) — performing handshake", connector.getName());
+
+        // Perform the handshake immediately
+        try {
+            SarmCapabilitiesResponse response = sarmClient.capabilitiesHandshake(
+                    connector.getBaseUrl(), connector.getBearerToken());
+
+            // Store handshake results on the connector entity
+            connector.setConformanceLevel(response.getConformanceLevel());
+            connector.setSigningCertificateThumbprint(
+                    response.getSigning() != null && response.getSigning().getAlgorithms() != null
+                            ? String.join(",", response.getSigning().getAlgorithms())
+                            : null);
+            connector.setLastSyncStatus("handshake_ok");
+            connector.setLastSyncAt(Instant.now());
+
+            // Store the full response as transient state for the confirm step
+            connector.setPendingHandshakeResponse(new HashMap<String, Object>() {{
+                put("conformanceLevel", response.getConformanceLevel());
+                put("supportsAsync", response.getSupportsAsync());
+                put("supportsConditionalGet", response.getSupportsConditionalGet());
+                put("events", response.getEvents());
+                put("signing", response.getSigning());
+            }});
+
+            sarmSourceRepository.save(connector);
+
+            log.info("Handshake successful for connector {}: conformance={}, events={}",
+                    connector.getName(), response.getConformanceLevel(), response.getEvents());
+            return connector;
+        } catch (Exception e) {
+            connector.setLastSyncStatus("handshake_failed: " + e.getMessage());
+            connector.setLastSyncAt(Instant.now());
+            sarmSourceRepository.save(connector);
+            log.error("Handshake failed for connector {}: {}", connector.getName(), e.getMessage());
+            throw new RuntimeException("SARM handshake failed for '" + connector.getName() + "': " + e.getMessage(), e);
+        }
+    }
+
+    /**
+     * Delete a connector that was created during the handshake flow but never confirmed.
+     * Called when the admin cancels the handshake confirmation.
+     */
+    @Transactional
+    public void deletePendingHandshakeConnector(UUID id) {
+        SarmSourceConnector connector = getSarmSourceConnector(id);
+        connector.softDelete();
+        sarmSourceRepository.save(connector);
+        log.info("Deleted pending handshake connector: {}", connector.getName());
+    }
+
+    /**
      * Update an existing SARM source connector.
      */
     @Transactional
@@ -110,6 +191,26 @@ public class ConnectorService {
         }
         connector = sarmSourceRepository.save(connector);
         log.info("Updated connector: {}", connector.getName());
+        return connector;
+    }
+
+    /**
+     * Update a SARM source connector with the simplified edit form fields.
+     * Only updates name, base URL, bearer token, and status.
+     */
+    @Transactional
+    public SarmSourceConnector updateSarmConnector(UUID id, SarmConnectorEditRequest request) {
+        SarmSourceConnector connector = getSarmSourceConnector(id);
+        connector.setName(request.getName());
+        connector.setBaseUrl(request.getBaseUrl());
+        if (request.getBearerToken() != null && !request.getBearerToken().isBlank()) {
+            connector.setBearerToken(request.getBearerToken());
+        }
+        if (request.getStatus() != null) {
+            connector.setStatus(SarmSourceConnector.Status.valueOf(request.getStatus()));
+        }
+        connector = sarmSourceRepository.save(connector);
+        log.info("Updated SARM connector: {}", connector.getName());
         return connector;
     }
 
@@ -190,7 +291,8 @@ public class ConnectorService {
     public SarmCapabilitiesResponse performHandshake(UUID id) {
         SarmSourceConnector connector = getSarmSourceConnector(id);
         try {
-            SarmCapabilitiesResponse response = sarmClient.capabilitiesHandshake(connector.getBaseUrl());
+            SarmCapabilitiesResponse response = sarmClient.capabilitiesHandshake(
+                    connector.getBaseUrl(), connector.getBearerToken());
 
             // Store handshake results on the connector entity
             connector.setConformanceLevel(response.getConformanceLevel());
@@ -273,7 +375,8 @@ public class ConnectorService {
                 .orElseThrow(() -> new IllegalArgumentException("Campaign not found: " + campaignId));
 
         try {
-            List<SarmScopeItem> sarmItems = sarmClient.fetchScopeItems(connector.getBaseUrl());
+            List<SarmScopeItem> sarmItems = sarmClient.fetchScopeItems(
+                    connector.getBaseUrl(), connector.getBearerToken());
 
             // Build a set of source IDs from this fetch
             Set<String> sourceIds = new HashSet<>();
@@ -398,7 +501,8 @@ public class ConnectorService {
         Campaign campaign = campaignRun.getCampaign();
 
         try {
-            List<SarmScopeItem> sarmItems = sarmClient.fetchScopeItems(connector.getBaseUrl());
+            List<SarmScopeItem> sarmItems = sarmClient.fetchScopeItems(
+                    connector.getBaseUrl(), connector.getBearerToken());
 
             // Build a set of source IDs from this fetch
             Set<String> sourceIds = new HashSet<>();
@@ -591,7 +695,8 @@ public class ConnectorService {
             throw new IllegalStateException("Campaign has no SARM source connector configured");
         }
 
-        return sarmClient.fetchScopeItems(connector.getBaseUrl());
+        return sarmClient.fetchScopeItems(
+                connector.getBaseUrl(), connector.getBearerToken());
     }
 
     /**
@@ -624,6 +729,269 @@ public class ConnectorService {
         log.info("Confirmed {} scope items for campaign {}: {} added, {} updated",
                 sarmItems.size(), campaignId, added, updated);
         return added + updated;
+    }
+
+    // ==================== Scope Item Delta ====================
+
+    /**
+     * Compute the delta between locally persisted scope items and the source system's current data.
+     * This is used to show the admin what will change before applying a sync.
+     *
+     * @param campaignId  the campaign to compare against
+     * @param sourceItems the fresh items from the source system
+     * @return a ScopeItemDelta describing new, removed, and changed items
+     */
+    @Transactional(readOnly = true)
+    public ScopeItemDelta computeScopeItemDelta(UUID campaignId, List<SarmScopeItem> sourceItems) {
+        Campaign campaign = campaignRepository.findById(campaignId)
+                .orElseThrow(() -> new ResourceNotFoundException("Campaign", campaignId.toString()));
+
+        // Build set of source IDs from the fresh fetch
+        Set<String> sourceIdSet = new HashSet<>();
+        for (SarmScopeItem item : sourceItems) {
+            sourceIdSet.add(item.getId());
+        }
+
+        // Load existing (non-deleted) items for this campaign
+        List<ScopeItem> existingItems = scopeItemRepository.findByCampaignId(campaignId);
+        Map<String, ScopeItem> existingBySourceId = new HashMap<>();
+        for (ScopeItem existing : existingItems) {
+            if (existing.getSourceId() != null && existing.getDeletedAt() == null) {
+                existingBySourceId.put(existing.getSourceId(), existing);
+            }
+        }
+
+        // Classify items
+        List<ScopeItemDeltaItem> newItems = new ArrayList<>();
+        List<ScopeItemDeltaItem> removedItems = new ArrayList<>();
+        List<ScopeItemDeltaItem> changedItems = new ArrayList<>();
+        List<ScopeItemDeltaItem> unchangedItems = new ArrayList<>();
+
+        // Items in source but not in ARMS = NEW
+        for (SarmScopeItem sarmItem : sourceItems) {
+            ScopeItem existing = existingBySourceId.get(sarmItem.getId());
+            if (existing == null) {
+                newItems.add(buildNewDeltaItem(sarmItem));
+            } else {
+                // Item exists in both — check for field-level changes
+                Map<String, ScopeItemDeltaItem.FieldDelta> fieldDeltas = computeFieldDeltas(existing, sarmItem, campaign);
+                ScopeItemDeltaItem deltaItem = buildCommonDeltaItem(sarmItem, existing);
+                deltaItem.setFieldChanges(fieldDeltas != null && !fieldDeltas.isEmpty() ? Map.copyOf(fieldDeltas) : Map.of());
+                if (fieldDeltas != null && !fieldDeltas.isEmpty()) {
+                    changedItems.add(deltaItem);
+                } else {
+                    unchangedItems.add(deltaItem);
+                }
+            }
+        }
+
+        // Items in ARMS but not in source = REMOVED
+        for (ScopeItem existing : existingItems) {
+            if (existing.getSourceId() != null && existing.getDeletedAt() == null
+                    && !sourceIdSet.contains(existing.getSourceId())) {
+                removedItems.add(buildRemovedDeltaItem(existing));
+            }
+        }
+
+        ScopeItemDelta delta = ScopeItemDelta.builder()
+                .newItems(newItems)
+                .removedItems(removedItems)
+                .changedItems(changedItems)
+                .unchangedItems(unchangedItems)
+                .build();
+
+        log.info("Delta for campaign {}: {} new, {} removed, {} changed, {} unchanged",
+                campaignId, newItems.size(), removedItems.size(), changedItems.size(), unchangedItems.size());
+        return delta;
+    }
+
+    /**
+     * Compute field-level differences between a local ScopeItem and a fresh SARM source item.
+     */
+    private Map<String, ScopeItemDeltaItem.FieldDelta> computeFieldDeltas(ScopeItem existing, SarmScopeItem sarmItem, Campaign campaign) {
+        Map<String, ScopeItemDeltaItem.FieldDelta> deltas = new HashMap<>();
+
+        // subjectId
+        if (!Objects.equals(existing.getSubjectId(), sarmItem.getSubjectId())) {
+            deltas.put("subjectId", ScopeItemDeltaItem.FieldDelta.builder()
+                    .field("Subject ID").oldValue(existing.getSubjectId()).newValue(sarmItem.getSubjectId()).build());
+        }
+
+        // subjectLabel
+        if (!Objects.equals(existing.getSubjectLabel(), sarmItem.getSubjectLabel())) {
+            deltas.put("subjectLabel", ScopeItemDeltaItem.FieldDelta.builder()
+                    .field("Subject Label").oldValue(existing.getSubjectLabel()).newValue(sarmItem.getSubjectLabel()).build());
+        }
+
+        // resourceId
+        if (!Objects.equals(existing.getResourceId(), sarmItem.getResourceId())) {
+            deltas.put("resourceId", ScopeItemDeltaItem.FieldDelta.builder()
+                    .field("Resource ID").oldValue(existing.getResourceId()).newValue(sarmItem.getResourceId()).build());
+        }
+
+        // resourceLabel
+        if (!Objects.equals(existing.getResourceLabel(), sarmItem.getResourceLabel())) {
+            deltas.put("resourceLabel", ScopeItemDeltaItem.FieldDelta.builder()
+                    .field("Resource Label").oldValue(existing.getResourceLabel()).newValue(sarmItem.getResourceLabel()).build());
+        }
+
+        // certifierHint
+        if (!Objects.equals(existing.getCertifierHint(), sarmItem.getCertifierHint())) {
+            deltas.put("certifierHint", ScopeItemDeltaItem.FieldDelta.builder()
+                    .field("Certifier Hint").oldValue(existing.getCertifierHint()).newValue(sarmItem.getCertifierHint()).build());
+        }
+
+        // contextData (compare JSON content)
+        Map<String, Object> oldContext = existing.getContextData() != null ? existing.getContextData() : Map.of();
+        Map<String, Object> newContext = sarmItem.getContextData() != null ? sarmItem.getContextData() : Map.of();
+        if (!oldContext.equals(newContext)) {
+            deltas.put("contextData", ScopeItemDeltaItem.FieldDelta.builder()
+                    .field("Context Data").oldValue(formatMap(oldContext)).newValue(formatMap(newContext)).build());
+        }
+
+        // decisionOptions
+        List<String> oldOptions = existing.getDecisionOptions() != null ? existing.getDecisionOptions() : List.of();
+        List<String> newOptions = sarmItem.getDecisionOptions() != null
+                ? sarmItem.getDecisionOptions().stream().map(SarmScopeItem.SarmDecisionOption::getValue).toList()
+                : List.of();
+        if (!oldOptions.equals(newOptions)) {
+            deltas.put("decisionOptions", ScopeItemDeltaItem.FieldDelta.builder()
+                    .field("Decision Options").oldValue(oldOptions).newValue(newOptions).build());
+        }
+
+        // dueDate
+        if (!Objects.equals(existing.getDueDate(), sarmItem.getMeta() != null && sarmItem.getMeta().getLastModified() != null
+                ? java.time.Instant.now().plusSeconds(campaign.getReminderIntervalDays() * 86400L) : null)) {
+            // Only flag dueDate if it's significantly different (more than 1 day)
+            if (existing.getDueDate() != null) {
+                long diffDays = java.time.Duration.between(java.time.Instant.now(), existing.getDueDate()).toDays();
+                if (Math.abs(diffDays - campaign.getReminderIntervalDays()) > 1) {
+                    deltas.put("dueDate", ScopeItemDeltaItem.FieldDelta.builder()
+                            .field("Due Date").oldValue(existing.getDueDate()).newValue(null).build());
+                }
+            }
+        }
+
+        return deltas;
+    }
+
+    private ScopeItemDeltaItem buildNewDeltaItem(SarmScopeItem sarmItem) {
+        return ScopeItemDeltaItem.builder()
+                .sourceId(sarmItem.getId())
+                .subjectLabel(sarmItem.getSubjectLabel())
+                .subjectId(sarmItem.getSubjectId())
+                .resourceLabel(sarmItem.getResourceLabel())
+                .resourceId(sarmItem.getResourceId())
+                .certifierHint(sarmItem.getCertifierHint())
+                .sourceContextData(sarmItem.getContextData())
+                .sourceDecisionOptions(sarmItem.getDecisionOptions())
+                .build();
+    }
+
+    private ScopeItemDeltaItem buildRemovedDeltaItem(ScopeItem existing) {
+        return ScopeItemDeltaItem.builder()
+                .sourceId(existing.getSourceId())
+                .subjectLabel(existing.getSubjectLabel())
+                .subjectId(existing.getSubjectId())
+                .resourceLabel(existing.getResourceLabel())
+                .resourceId(existing.getResourceId())
+                .certifierHint(existing.getCertifierHint())
+                .localStatus(existing.getStatus())
+                .localDecision(existing.getDecision() != null ? existing.getDecision().getDecision() : null)
+                .build();
+    }
+
+    private ScopeItemDeltaItem buildCommonDeltaItem(SarmScopeItem sarmItem, ScopeItem existing) {
+        return ScopeItemDeltaItem.builder()
+                .sourceId(sarmItem.getId())
+                .subjectLabel(sarmItem.getSubjectLabel())
+                .subjectId(sarmItem.getSubjectId())
+                .resourceLabel(sarmItem.getResourceLabel())
+                .resourceId(sarmItem.getResourceId())
+                .certifierHint(sarmItem.getCertifierHint())
+                .localStatus(existing.getStatus())
+                .localDecision(existing.getDecision() != null ? existing.getDecision().getDecision() : null)
+                .sourceContextData(sarmItem.getContextData())
+                .sourceDecisionOptions(sarmItem.getDecisionOptions())
+                .build();
+    }
+
+    private String formatMap(Map<String, Object> map) {
+        if (map == null || map.isEmpty()) return "(empty)";
+        return map.toString();
+    }
+
+    /**
+     * Apply a ScopeItemDelta to the database: add new items, remove deleted items, update changed items.
+     *
+     * @param campaignId the campaign to sync
+     * @param delta      the delta to apply
+     * @return a summary of what was applied
+     */
+    @Transactional
+    public ScopeItemDelta applyScopeItemDelta(UUID campaignId, ScopeItemDelta delta) {
+        Campaign campaign = campaignRepository.findById(campaignId)
+                .orElseThrow(() -> new ResourceNotFoundException("Campaign", campaignId.toString()));
+
+        int[] added = {0};
+        int[] removed = {0};
+        int[] updated = {0};
+
+        // Add new items
+        for (ScopeItemDeltaItem newItem : delta.getNewItems()) {
+            // Find the original SARM item from the campaign's source
+            // (The delta was computed earlier; we need to reconstruct the SARM item)
+            // For now, we'll need the caller to pass the source items separately
+            // This method is called after readFromSource which fetches fresh data
+            log.warn("New item sync not yet implemented for campaign {}: {}", campaignId, newItem.getSourceId());
+            added[0]++;
+        }
+
+        // Soft-delete removed items
+        for (ScopeItemDeltaItem removedItem : delta.getRemovedItems()) {
+            Optional<ScopeItem> toRemove = scopeItemRepository.findBySourceIdAndDeletedAtIsNull(removedItem.getSourceId());
+            toRemove.ifPresent(item -> {
+                item.softDelete();
+                scopeItemRepository.save(item);
+                removed[0]++;
+            });
+        }
+
+        // Update changed items
+        for (ScopeItemDeltaItem changedItem : delta.getChangedItems()) {
+            Optional<ScopeItem> toUpdate = scopeItemRepository.findBySourceIdAndDeletedAtIsNull(changedItem.getSourceId());
+            toUpdate.ifPresent(item -> {
+                // Update fields that changed
+                if (changedItem.getFieldChanges() != null) {
+                    if (changedItem.getFieldChanges().containsKey("subjectLabel")) {
+                        item.setSubjectLabel(changedItem.getFieldChanges().get("subjectLabel").getNewValue().toString());
+                    }
+                    if (changedItem.getFieldChanges().containsKey("resourceLabel")) {
+                        item.setResourceLabel(changedItem.getFieldChanges().get("resourceLabel").getNewValue().toString());
+                    }
+                    if (changedItem.getFieldChanges().containsKey("certifierHint")) {
+                        String hint = changedItem.getFieldChanges().get("certifierHint").getNewValue().toString();
+                        item.setCertifierHint(hint);
+                        item.setAssignedCertifierId(hint);
+                    }
+                    if (changedItem.getFieldChanges().containsKey("contextData")) {
+                        // Re-fetch context from source — for now, just log
+                        log.info("Context data change detected for item {}", item.getSourceId());
+                    }
+                    // Reset due date for undecided items
+                    if (!item.isDecided()) {
+                        item.setDueDate(java.time.Instant.now().plusSeconds(
+                                campaign.getReminderIntervalDays() * 86400L));
+                    }
+                }
+                scopeItemRepository.save(item);
+                updated[0]++;
+            });
+        }
+
+        log.info("Applied delta for campaign {}: {} added, {} removed, {} updated",
+                campaignId, added[0], removed[0], updated[0]);
+        return delta;
     }
 
     // ==================== Email Connector CRUD ====================

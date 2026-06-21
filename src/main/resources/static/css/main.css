@@ -403,6 +403,8 @@ h4, .h4 { font-size: 1.0625rem; }
 .stat-card.orange-accent::before { background: var(--uva-orange); }
 .stat-card.cyan-accent::before { background: var(--uva-cyan); }
 .stat-card.green-accent::before { background: var(--uva-green); }
+.stat-card.red-accent::before { background: var(--uva-emergency); }
+.stat-card.yellow-accent::before { background: var(--uva-yellow); }
 
 .stat-card-value {
     font-family: "Libre Franklin", sans-serif;
@@ -505,6 +507,12 @@ h4, .h4 { font-size: 1.0625rem; }
     color: #8a6d00;
 }
 
+/* Small badge variant */
+.badge-arms.badge-sm {
+    font-size: 0.625rem;
+    padding: 0.2em 0.5em;
+}
+
 /* Status dot */
 .status-dot {
     display: inline-block;
@@ -536,6 +544,7 @@ h4, .h4 { font-size: 1.0625rem; }
     display: inline-flex;
     align-items: center;
     gap: 0.5em;
+    white-space: nowrap;
 }
 
 .btn-arms-primary {

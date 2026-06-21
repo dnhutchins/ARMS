@@ -4,6 +4,8 @@ import edu.virginia.arms.dto.request.AuthSourceConnectorCreateRequest;
 import edu.virginia.arms.dto.request.CertifierSourceConnectorCreateRequest;
 import edu.virginia.arms.dto.request.ConnectorCreateRequest;
 import edu.virginia.arms.dto.request.EmailConnectorCreateRequest;
+import edu.virginia.arms.dto.request.SarmConnectorEditRequest;
+import edu.virginia.arms.dto.request.SarmConnectorHandshakeRequest;
 import edu.virginia.arms.dto.response.ConnectorResponse;
 import edu.virginia.arms.dto.response.SarmCapabilitiesResponse;
 import edu.virginia.arms.dto.response.SarmScopeItem;
@@ -123,17 +125,44 @@ public class ConnectorController {
     }
 
     /**
-     * Show new SARM source connector form.
+     * Show new SARM source connector handshake form.
      * GET /connectors/new/sarm-source
      */
     @GetMapping("/new/sarm-source")
     @PreAuthorize("hasRole('ADMIN')")
     public String newSarmSourceForm(Model model) {
-        model.addAttribute("connector", new ConnectorCreateRequest());
-        model.addAttribute("action", "/connectors");
+        model.addAttribute("connector", new SarmConnectorHandshakeRequest());
         model.addAttribute("pageTitle", "Register SARM Source Connector");
-        model.addAttribute("AUTH_METHOD_LABELS", AUTH_METHOD_LABELS);
-        return "connector-form";
+        return "connector-form-handshake";
+    }
+
+    /**
+     * Register a new SARM source connector and immediately perform the
+     * /capabilities handshake. On success, redirects to the confirmation page.
+     * POST /connectors/register
+     */
+    @PostMapping(value = "/register", produces = MediaType.TEXT_HTML_VALUE)
+    @PreAuthorize("hasRole('ADMIN')")
+    public String registerConnector(@Valid @ModelAttribute("connector") SarmConnectorHandshakeRequest request,
+                                     BindingResult result,
+                                     RedirectAttributes redirectAttributes) {
+        if (result.hasErrors()) {
+            redirectAttributes.addFlashAttribute("org.springframework.validation.BindingResult.connector", result);
+            redirectAttributes.addFlashAttribute("connector", request);
+            return "redirect:/connectors/new/sarm-source";
+        }
+        try {
+            SarmSourceConnector connector = connectorService.registerWithHandshake(request);
+            // If handshake already completed during registration, go straight to list
+            if (connector.getPendingHandshakeResponse() == null) {
+                redirectAttributes.addFlashAttribute("message", "Connector '" + connector.getName() + "' registered and handshake completed.");
+                return "redirect:/connectors";
+            }
+            return "redirect:/connectors/" + connector.getId() + "/confirm-handshake";
+        } catch (Exception e) {
+            redirectAttributes.addFlashAttribute("error", "Registration failed: " + e.getMessage());
+            return "redirect:/connectors/new/sarm-source";
+        }
     }
 
     /**
@@ -146,64 +175,6 @@ public class ConnectorController {
         model.addAttribute("connector", new EmailConnectorCreateRequest());
         model.addAttribute("pageTitle", "Email (SMTP) Connector");
         return "connector-form-email";
-    }
-
-    /**
-     * Show new Certifier Source connector form.
-     * GET /connectors/new/certifier-source
-     */
-    @GetMapping("/new/certifier-source")
-    @PreAuthorize("hasRole('ADMIN')")
-    public String newCertifierSourceForm(Model model) {
-        model.addAttribute("connector", new CertifierSourceConnectorCreateRequest());
-        model.addAttribute("pageTitle", "Certifier Source Connector");
-        return "connector-form-certifier";
-    }
-
-    /**
-     * Show new Auth Source connector form.
-     * GET /connectors/new/auth-source
-     */
-    @GetMapping("/new/auth-source")
-    @PreAuthorize("hasRole('ADMIN')")
-    public String newAuthSourceForm(Model model) {
-        model.addAttribute("connector", new AuthSourceConnectorCreateRequest());
-        model.addAttribute("pageTitle", "Auth Source Connector");
-        return "connector-form-auth";
-    }
-
-    /**
-     * Show new connector form (legacy — redirects to type selection).
-     * GET /connectors/new
-     */
-    @GetMapping("/new")
-    @PreAuthorize("hasRole('ADMIN')")
-    public String newConnectorFormRedirect() {
-        return "redirect:/connectors/new/type-select";
-    }
-
-    /**
-     * Create a new SARM source connector.
-     * POST /connectors
-     */
-    @PostMapping(produces = MediaType.TEXT_HTML_VALUE)
-    @PreAuthorize("hasRole('ADMIN')")
-    public String createConnector(@Valid @ModelAttribute("connector") ConnectorCreateRequest request,
-                                   BindingResult result,
-                                   RedirectAttributes redirectAttributes) {
-        if (result.hasErrors()) {
-            redirectAttributes.addFlashAttribute("org.springframework.validation.BindingResult.connector", result);
-            redirectAttributes.addFlashAttribute("connector", request);
-            return "redirect:/connectors/new/sarm-source";
-        }
-        try {
-            SarmSourceConnector connector = connectorService.registerConnector(request);
-            redirectAttributes.addFlashAttribute("message", "Connector '" + connector.getName() + "' registered.");
-            return "redirect:/connectors";
-        } catch (Exception e) {
-            redirectAttributes.addFlashAttribute("error", e.getMessage());
-            return "redirect:/connectors/new/sarm-source";
-        }
     }
 
     /**
@@ -231,6 +202,18 @@ public class ConnectorController {
     }
 
     /**
+     * Show new Certifier Source connector form.
+     * GET /connectors/new/certifier-source
+     */
+    @GetMapping("/new/certifier-source")
+    @PreAuthorize("hasRole('ADMIN')")
+    public String newCertifierSourceForm(Model model) {
+        model.addAttribute("connector", new CertifierSourceConnectorCreateRequest());
+        model.addAttribute("pageTitle", "Certifier Source Connector");
+        return "connector-form-certifier";
+    }
+
+    /**
      * Create a new Certifier Source connector.
      * POST /connectors/certifier-source
      */
@@ -252,6 +235,18 @@ public class ConnectorController {
             redirectAttributes.addFlashAttribute("error", e.getMessage());
             return "redirect:/connectors/new/certifier-source";
         }
+    }
+
+    /**
+     * Show new Auth Source connector form.
+     * GET /connectors/new/auth-source
+     */
+    @GetMapping("/new/auth-source")
+    @PreAuthorize("hasRole('ADMIN')")
+    public String newAuthSourceForm(Model model) {
+        model.addAttribute("connector", new AuthSourceConnectorCreateRequest());
+        model.addAttribute("pageTitle", "Auth Source Connector");
+        return "connector-form-auth";
     }
 
     /**
@@ -278,6 +273,22 @@ public class ConnectorController {
         }
     }
 
+    /**
+     * Cancel a pending handshake — delete the temporary connector.
+     * GET /connectors/{id}/cancel-handshake
+     */
+    @GetMapping("/{id}/cancel-handshake")
+    @PreAuthorize("hasRole('ADMIN')")
+    public String cancelHandshake(@PathVariable UUID id, RedirectAttributes redirectAttributes) {
+        try {
+            connectorService.deletePendingHandshakeConnector(id);
+            redirectAttributes.addFlashAttribute("message", "Connector registration cancelled.");
+        } catch (Exception e) {
+            redirectAttributes.addFlashAttribute("error", "Failed to cancel: " + e.getMessage());
+        }
+        return "redirect:/connectors";
+    }
+
     // ==================== Edit ====================
 
     /**
@@ -287,20 +298,16 @@ public class ConnectorController {
     @GetMapping("/{id}/edit")
     @PreAuthorize("hasRole('ADMIN')")
     public String editConnectorForm(@PathVariable UUID id, Model model) {
-        ConnectorResponse response = connectorService.getConnectorById(id);
-        ConnectorCreateRequest request = new ConnectorCreateRequest();
-        request.setId(response.getId());
-        request.setName(response.getName());
-        request.setBaseUrl(response.getBaseUrl());
-        request.setAuthMethod(response.getAuthMethod());
-        request.setCredentials(response.getCredentialsJson());
-        request.setConfig(response.getConfigJson());
-        request.setDescription(response.getDescription());
-        request.setStatus(response.getStatus());
+        SarmSourceConnector connector = connectorService.getSarmSourceConnector(id);
+        SarmConnectorEditRequest request = new SarmConnectorEditRequest();
+        request.setId(connector.getId());
+        request.setName(connector.getName());
+        request.setBaseUrl(connector.getBaseUrl());
+        request.setBearerToken(connector.getBearerToken());
+        request.setStatus(connector.getStatus().name());
         addEditFormAttrs(model, id);
         model.addAttribute("connector", request);
-        model.addAttribute("AUTH_METHOD_LABELS", AUTH_METHOD_LABELS);
-        return "connector-form";
+        return "connector-form-edit";
     }
 
     /**
@@ -310,7 +317,7 @@ public class ConnectorController {
     @PutMapping(value = "/{id}", produces = MediaType.TEXT_HTML_VALUE)
     @PreAuthorize("hasRole('ADMIN')")
     public String updateConnector(@PathVariable UUID id,
-                                   @Valid @ModelAttribute("connector") ConnectorCreateRequest request,
+                                   @Valid @ModelAttribute("connector") SarmConnectorEditRequest request,
                                    BindingResult result,
                                    RedirectAttributes redirectAttributes) {
         if (result.hasErrors()) {
@@ -319,7 +326,7 @@ public class ConnectorController {
             return "redirect:/connectors/" + id + "/edit";
         }
         try {
-            SarmSourceConnector connector = connectorService.updateConnector(id, request);
+            SarmSourceConnector connector = connectorService.updateSarmConnector(id, request);
             redirectAttributes.addFlashAttribute("message", "Connector '" + connector.getName() + "' updated.");
             return "redirect:/connectors";
         } catch (Exception e) {
@@ -390,11 +397,17 @@ public class ConnectorController {
     @PostMapping(value = "/{id}/confirm-handshake", produces = MediaType.TEXT_HTML_VALUE)
     @PreAuthorize("hasRole('ADMIN')")
     public String confirmHandshake(@PathVariable UUID id,
+                                    @RequestParam(required = false) String cancel,
                                     RedirectAttributes redirectAttributes) {
         try {
+            if ("true".equals(cancel)) {
+                connectorService.deletePendingHandshakeConnector(id);
+                redirectAttributes.addFlashAttribute("message", "Connector registration cancelled.");
+                return "redirect:/connectors";
+            }
             SarmSourceConnector connector = connectorService.confirmHandshake(id);
             redirectAttributes.addFlashAttribute("message",
-                    "Connector '" + connector.getName() + "' handshake confirmed. Status: " + connector.getStatus());
+                    "Connector '" + connector.getName() + "' registered. Status: " + connector.getStatus());
             return "redirect:/connectors";
         } catch (Exception e) {
             redirectAttributes.addFlashAttribute("error", "Handshake confirmation failed: " + e.getMessage());

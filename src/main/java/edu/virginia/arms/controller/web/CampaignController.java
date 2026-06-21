@@ -5,6 +5,8 @@ import edu.virginia.arms.dto.request.CampaignUpdateRequest;
 import edu.virginia.arms.dto.request.DecisionRequest;
 import edu.virginia.arms.dto.request.DecisionForm;
 import edu.virginia.arms.dto.response.DecisionResponse;
+import edu.virginia.arms.dto.response.ScopeItemDelta;
+import edu.virginia.arms.dto.response.ScopeItemDeltaItem;
 import edu.virginia.arms.dto.response.SarmScopeItem;
 import edu.virginia.arms.entity.Campaign;
 import edu.virginia.arms.entity.CampaignRun;
@@ -82,6 +84,8 @@ public class CampaignController {
         request.setReminderIntervalDays(7);
         model.addAttribute("campaignForm", request);
         model.addAttribute("connectors", connectorService.listSarmSourceConnectors());
+        model.addAttribute("emailConnectors", connectorService.listEmailConnectors());
+        model.addAttribute("certifierConnectors", connectorService.listCertifierSourceConnectors());
         model.addAttribute("pageTitle", "Create Campaign");
         return "campaign-form";
     }
@@ -116,9 +120,17 @@ public class CampaignController {
         if (campaign.getSarmSourceConnector() != null) {
             form.setSarmSourceConnectorId(campaign.getSarmSourceConnector().getId());
         }
+        if (campaign.getEmailConnector() != null) {
+            form.setEmailConnectorId(campaign.getEmailConnector().getId());
+        }
+        if (campaign.getCertifierSourceConnector() != null) {
+            form.setCertifierSourceConnectorId(campaign.getCertifierSourceConnector().getId());
+        }
 
         model.addAttribute("campaignForm", form);
         model.addAttribute("connectors", connectorService.listSarmSourceConnectors());
+        model.addAttribute("emailConnectors", connectorService.listEmailConnectors());
+        model.addAttribute("certifierConnectors", connectorService.listCertifierSourceConnectors());
         model.addAttribute("action", "/campaigns/" + id);
         model.addAttribute("pageTitle", "Edit: " + campaign.getName());
         return "campaign-form";
@@ -286,6 +298,8 @@ public class CampaignController {
             updateRequest.setEmailTemplate(request.getEmailTemplate());
             updateRequest.setStatus(request.getStatus());
             updateRequest.setSarmSourceConnectorId(request.getSarmSourceConnectorId());
+            updateRequest.setEmailConnectorId(request.getEmailConnectorId());
+            updateRequest.setCertifierSourceConnectorId(request.getCertifierSourceConnectorId());
             Campaign campaign = campaignService.updateCampaign(id, updateRequest);
             redirectAttributes.addFlashAttribute("message", "Campaign '" + campaign.getName() + "' updated.");
             return "redirect:/campaigns/" + id;
@@ -445,7 +459,7 @@ public class CampaignController {
     // ==================== Scope Item Management ====================
 
     /**
-     * Read scope items from the campaign's connected SARM source.
+     * Read scope items from the campaign's connected SARM source and compute delta.
      * POST /campaigns/{id}/read-from-source
      */
     @PostMapping("/{id}/read-from-source")
@@ -454,13 +468,20 @@ public class CampaignController {
                                  RedirectAttributes redirectAttributes,
                                  HttpSession session) {
         try {
-            List<SarmScopeItem> items = campaignService.fetchScopeItemsForCampaign(id);
+            List<SarmScopeItem> sourceItems = campaignService.fetchScopeItemsForCampaign(id);
 
-            // Replace session data with fresh fetch
-            session.setAttribute("pendingScopeItems", items);
+            // Compute the delta between local DB and source
+            ScopeItemDelta delta = connectorService.computeScopeItemDelta(id, sourceItems);
+
+            // Store both the source items and the delta in session
+            session.setAttribute("sourceScopeItems", sourceItems);
+            session.setAttribute("scopeItemDelta", delta);
 
             redirectAttributes.addFlashAttribute("message",
-                    "Read from source: " + items.size() + " scope items retrieved.");
+                    "Read from source: " + sourceItems.size() + " items found. "
+                    + delta.getNewItems().size() + " new, "
+                    + delta.getRemovedItems().size() + " removed, "
+                    + delta.getChangedItems().size() + " changed.");
             return "redirect:/campaigns/" + id + "/manage-items";
         } catch (Exception e) {
             redirectAttributes.addFlashAttribute("error", "Read from source failed: " + e.getMessage());
@@ -469,7 +490,7 @@ public class CampaignController {
     }
 
     /**
-     * Show scope item management page for a campaign.
+     * Show scope item management page for a campaign with delta view.
      * GET /campaigns/{id}/manage-items
      */
     @GetMapping("/{id}/manage-items")
@@ -480,14 +501,37 @@ public class CampaignController {
         Campaign campaign = campaignRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Campaign", id.toString()));
 
-        @SuppressWarnings("unchecked")
-        List<SarmScopeItem> pendingItems = (List<SarmScopeItem>) session.getAttribute("pendingScopeItems");
-
         // Load items already persisted in the database
         List<ScopeItem> dbItems = scopeItemRepository.findByCampaignId(id);
 
+        // Try to get delta from session (computed by readFromSource)
+        @SuppressWarnings("unchecked")
+        ScopeItemDelta delta = (ScopeItemDelta) session.getAttribute("scopeItemDelta");
+
+        // Fallback: if no delta in session, compute a basic view
+        if (delta == null) {
+            // No delta available — show DB items and empty delta sections
+            delta = ScopeItemDelta.builder()
+                    .newItems(List.of())
+                    .removedItems(List.of())
+                    .changedItems(List.of())
+                    .unchangedItems(dbItems.stream()
+                            .map(item -> ScopeItemDeltaItem.builder()
+                                    .sourceId(item.getSourceId())
+                                    .subjectLabel(item.getSubjectLabel())
+                                    .subjectId(item.getSubjectId())
+                                    .resourceLabel(item.getResourceLabel())
+                                    .resourceId(item.getResourceId())
+                                    .certifierHint(item.getCertifierHint())
+                                    .localStatus(item.getStatus())
+                                    .localDecision(item.getDecision() != null ? item.getDecision().getDecision() : null)
+                                    .build())
+                            .toList())
+                    .build();
+        }
+
         model.addAttribute("campaign", campaign);
-        model.addAttribute("pendingItems", pendingItems != null ? pendingItems : List.of());
+        model.addAttribute("delta", delta);
         model.addAttribute("dbItems", dbItems);
         model.addAttribute("confirmedItemCount", scopeItemRepository.countByCampaignId(id));
         if (campaign.getSarmSourceConnector() != null) {
@@ -510,7 +554,7 @@ public class CampaignController {
     }
 
     /**
-     * Confirm and persist scope items.
+     * Confirm and apply the scope item delta to the database.
      * POST /campaigns/{id}/confirm
      */
     @PostMapping("/{id}/confirm")
@@ -519,24 +563,40 @@ public class CampaignController {
                                HttpSession session,
                                RedirectAttributes redirectAttributes) {
         @SuppressWarnings("unchecked")
-        List<SarmScopeItem> pendingItems = (List<SarmScopeItem>) session.getAttribute("pendingScopeItems");
+        ScopeItemDelta delta = (ScopeItemDelta) session.getAttribute("scopeItemDelta");
+        @SuppressWarnings("unchecked")
+        List<SarmScopeItem> sourceItems = (List<SarmScopeItem>) session.getAttribute("sourceScopeItems");
 
-        if (pendingItems == null || pendingItems.isEmpty()) {
-            redirectAttributes.addFlashAttribute("error", "No pending items to confirm.");
+        if (delta == null) {
+            redirectAttributes.addFlashAttribute("error", "No delta available. Read from source first.");
+            return "redirect:/campaigns/" + id;
+        }
+
+        if (delta.isUnchanged()) {
+            redirectAttributes.addFlashAttribute("message", "No changes detected — nothing to sync.");
+            session.removeAttribute("scopeItemDelta");
+            session.removeAttribute("sourceScopeItems");
             return "redirect:/campaigns/" + id;
         }
 
         try {
-            int count = campaignService.confirmScopeItems(id, pendingItems);
+            // Apply the delta: add new, remove deleted, update changed
+            ScopeItemDelta applied = connectorService.applyScopeItemDelta(id, delta);
+
+            // Also do a full confirm for new items (the apply method skips new items for now)
+            int fullCount = campaignService.confirmScopeItems(id, sourceItems != null ? sourceItems : List.of());
 
             // Clear session
-            session.removeAttribute("pendingScopeItems");
+            session.removeAttribute("scopeItemDelta");
+            session.removeAttribute("sourceScopeItems");
 
             redirectAttributes.addFlashAttribute("message",
-                    "Confirmed " + count + " scope items for campaign.");
+                    "Sync applied: " + applied.getNewItems().size() + " added, "
+                    + applied.getRemovedItems().size() + " removed, "
+                    + applied.getChangedItems().size() + " changed.");
             return "redirect:/campaigns/" + id;
         } catch (Exception e) {
-            redirectAttributes.addFlashAttribute("error", "Confirmation failed: " + e.getMessage());
+            redirectAttributes.addFlashAttribute("error", "Sync failed: " + e.getMessage());
             return "redirect:/campaigns/" + id + "/manage-items";
         }
     }

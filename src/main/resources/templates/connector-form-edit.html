@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="en"
+      th:replace="~{layout :: layout(~{::title}, ~{::main})}">
+<head>
+    <title th:text="${pageTitle} + ' — ARMS'">Edit Connector — ARMS</title>
+</head>
+<body>
+<main th:with="currentPage='connectors'">
+    <div class="arms-breadcrumb">
+        <a th:href="@{/connectors}">Connectors</a>
+        <span class="arms-breadcrumb-sep">/</span>
+        <span class="arms-breadcrumb-current" th:text="${pageTitle}">Edit Connector</span>
+    </div>
+
+    <div class="page-header">
+        <h1 th:text="${pageTitle}">Edit Connector</h1>
+    </div>
+
+    <div class="arms-card" style="max-width:640px;">
+        <div class="arms-card-header">
+            <h3 class="arms-card-title"><i class="bi bi-plug"></i> Connector Configuration</h3>
+        </div>
+        <div class="arms-card-body">
+            <form th:action="${action != null ? action : '/connectors'}" th:object="${connector}" method="post">
+                <input type="hidden" th:if="${method == 'put'}" name="_method" value="put"/>
+                <input type="hidden" th:if="${method == 'put'}" th:field="*{id}"/>
+
+                <div class="mb-3">
+                    <label class="form-label" for="name">Name *</label>
+                    <input class="form-control" id="name" th:field="*{name}" required
+                           placeholder="My SARM Source System"/>
+                    <div class="text-danger" th:if="${#fields.hasErrors('name')}" th:errors="*{name}"></div>
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label" for="baseUrl">Base URL *</label>
+                    <input class="form-control" id="baseUrl" th:field="*{baseUrl}" required
+                           placeholder="https://api.example.com"/>
+                    <div class="text-danger" th:if="${#fields.hasErrors('baseUrl')}" th:errors="*{baseUrl}"></div>
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label" for="bearerToken">Bearer Token</label>
+                    <input class="form-control" id="bearerToken" th:field="*{bearerToken}" type="password"
+                           placeholder="Leave blank to keep current token"/>
+                    <div class="form-text">If you change the token, the connector will need to re-handshake.</div>
+                    <div class="text-danger" th:if="${#fields.hasErrors('bearerToken')}" th:errors="*{bearerToken}"></div>
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label" for="status">Status</label>
+                    <select class="form-select" id="status" th:field="*{status}">
+                        <option value="ACTIVE">Active</option>
+                        <option value="INACTIVE">Inactive</option>
+                    </select>
+                </div>
+
+                <div class="d-flex gap-2 mt-4">
+                    <button class="btn-arms btn-arms-primary" type="submit">
+                        <i class="bi bi-check-lg"></i> <span th:text="${method == 'put'} ? 'Update' : 'Save'}">Save</span>
+                    </button>
+                    <a class="btn-arms btn-arms-outline" th:href="@{/connectors}">Cancel</a>
+                </div>
+            </form>
+        </div>
+    </div>
+</main>
+</body>
+</html>

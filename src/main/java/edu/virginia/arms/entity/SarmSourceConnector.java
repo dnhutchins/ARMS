@@ -2,6 +2,8 @@ package edu.virginia.arms.entity;
 
 import jakarta.persistence.*;
 import lombok.*;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import java.util.*;
 
@@ -24,6 +26,14 @@ public class SarmSourceConnector extends Connector {
     @Column(name = "auth_method", length = 30)
     @Builder.Default
     private String authMethod = "bearer";
+
+    /**
+     * Bearer token for simple bearer-token auth. Replaces the old credentials JSON
+     * for the common case. Stored as plain TEXT (encrypted at rest via DB-level encryption
+     * or disk encryption in production).
+     */
+    @Column(name = "bearer_token")
+    private String bearerToken;
 
     /**
      * If authMethod is API_KEY: the encrypted API key value.
@@ -64,12 +74,12 @@ public class SarmSourceConnector extends Connector {
     private List<String> acceptedEvents = new ArrayList<>();
 
     /**
-     * Transient field: stores the SarmCapabilitiesResponse during the
-     * handshake-to-confirm flow. Not persisted — used only for the
-     * admin review step.
+     * Stores the SARM capabilities response during the handshake-to-confirm flow.
+     * Persisted as JSONB so it survives entity reload between handshake and confirm.
      */
-    @Transient
-    private transient Map<String, Object> pendingHandshakeResponse;
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "pending_handshake_response", columnDefinition = "jsonb")
+    private Map<String, Object> pendingHandshakeResponse;
 
     // lastSyncStatus / lastSyncAt inherited from Connector
 
@@ -84,6 +94,9 @@ public class SarmSourceConnector extends Connector {
 
     public String getAuthMethod() { return authMethod; }
     public void setAuthMethod(String authMethod) { this.authMethod = authMethod; }
+
+    public String getBearerToken() { return bearerToken; }
+    public void setBearerToken(String bearerToken) { this.bearerToken = bearerToken; }
 
     public String getApiKeyEncrypted() { return apiKeyEncrypted; }
     public void setApiKeyEncrypted(String apiKeyEncrypted) { this.apiKeyEncrypted = apiKeyEncrypted; }
@@ -133,12 +146,14 @@ public class SarmSourceConnector extends Connector {
         private String description;
         private String baseUrl;
         private String authMethod;
+        private String bearerToken;
         private String apiKeyEncrypted;
         private String clientId;
         private String clientSecretEncrypted;
         private Integer conformanceLevel;
         private String signingCertificateThumbprint;
         private List<String> acceptedEvents;
+        private Map<String, Object> pendingHandshakeResponse;
 
         SarmSourceConnectorBuilder() {
         }
@@ -183,6 +198,11 @@ public class SarmSourceConnector extends Connector {
             return this;
         }
 
+        public SarmSourceConnectorBuilder bearerToken(String bearerToken) {
+            this.bearerToken = bearerToken;
+            return this;
+        }
+
         public SarmSourceConnectorBuilder apiKeyEncrypted(String apiKeyEncrypted) {
             this.apiKeyEncrypted = apiKeyEncrypted;
             return this;
@@ -213,6 +233,11 @@ public class SarmSourceConnector extends Connector {
             return this;
         }
 
+        public SarmSourceConnectorBuilder pendingHandshakeResponse(Map<String, Object> pendingHandshakeResponse) {
+            this.pendingHandshakeResponse = pendingHandshakeResponse;
+            return this;
+        }
+
         public SarmSourceConnector build() {
             SarmSourceConnector connector = new SarmSourceConnector();
             connector.setId(null);
@@ -227,12 +252,14 @@ public class SarmSourceConnector extends Connector {
             connector.setDescription(description);
             connector.setBaseUrl(baseUrl);
             connector.setAuthMethod(authMethod);
+            connector.setBearerToken(bearerToken);
             connector.setApiKeyEncrypted(apiKeyEncrypted);
             connector.setClientId(clientId);
             connector.setClientSecretEncrypted(clientSecretEncrypted);
             connector.setConformanceLevel(conformanceLevel);
             connector.setSigningCertificateThumbprint(signingCertificateThumbprint);
             connector.setAcceptedEvents(acceptedEvents != null ? acceptedEvents : new ArrayList<>());
+            connector.setPendingHandshakeResponse(pendingHandshakeResponse);
             return connector;
         }
     }

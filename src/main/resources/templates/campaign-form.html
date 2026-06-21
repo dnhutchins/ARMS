@@ -49,6 +49,32 @@
                     <div class="form-text">Optional. Connects the campaign to a SARM source system for scope item retrieval.</div>
                 </div>
 
+                <div class="mb-3">
+                    <label class="form-label" for="emailConnectorId">SMTP Connector</label>
+                    <select class="form-select" id="emailConnectorId" name="emailConnectorId">
+                        <option value="">— None (default) —</option>
+                        <option th:each="c : ${emailConnectors}"
+                                th:value="${c.id}"
+                                th:text="${c.name + ' (' + c.smtpHost + ':' + c.smtpPort + ')'}"
+                                th:selected="${campaignForm.emailConnectorId != null and campaignForm.emailConnectorId == c.id}">
+                        </option>
+                    </select>
+                    <div class="form-text">Optional. Email relay for sending campaign notifications and reminders.</div>
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label" for="certifierSourceConnectorId">Certifier Source Connector</label>
+                    <select class="form-select" id="certifierSourceConnectorId" name="certifierSourceConnectorId">
+                        <option value="">— None (default) —</option>
+                        <option th:each="c : ${certifierConnectors}"
+                                th:value="${c.id}"
+                                th:text="${c.name + ' (' + c.subType + ')'}"
+                                th:selected="${campaignForm.certifierSourceConnectorId != null and campaignForm.certifierSourceConnectorId == c.id}">
+                        </option>
+                    </select>
+                    <div class="form-text">Optional. Identity source for resolving certifier user identities.</div>
+                </div>
+
                 <div class="row g-3">
                     <div class="col-md-6">
                         <div class="mb-3">

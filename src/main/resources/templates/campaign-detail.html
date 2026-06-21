@@ -124,8 +124,23 @@
             <div class="arms-dl">
                 <dt>Confirmed Items</dt>
                 <dd th:text="${confirmedItemCount != null ? confirmedItemCount : 0}">0</dd>
-                <dt>Status</dt>
-                <dd th:text="${campaign.sarmSourceConnector != null ? 'Connected: ' + campaign.sarmSourceConnector.name : 'No connector configured'}">—</dd>
+            </div>
+        </div>
+    </div>
+
+    <!-- Connectors -->
+    <div class="arms-card">
+        <div class="arms-card-header">
+            <h2 class="arms-card-title"><i class="bi bi-plug"></i> Connectors</h2>
+        </div>
+        <div class="arms-card-body">
+            <div class="arms-dl">
+                <dt>SARM Source</dt>
+                <dd th:text="${campaign.sarmSourceConnector != null ? campaign.sarmSourceConnector.name : 'Not configured'}">—</dd>
+                <dt>SMTP (Email)</dt>
+                <dd th:text="${campaign.emailConnector != null ? campaign.emailConnector.name : 'Not configured'}">—</dd>
+                <dt>Certifier Source</dt>
+                <dd th:text="${campaign.certifierSourceConnector != null ? campaign.certifierSourceConnector.name : 'Not configured'}">—</dd>
             </div>
         </div>
     </div>

@@ -45,6 +45,7 @@ CREATE TABLE arms_connector_sarm_source (
     id UUID PRIMARY KEY REFERENCES arms_connectors(id) ON DELETE CASCADE,
     base_url VARCHAR(1000) NOT NULL,
     auth_method VARCHAR(30) DEFAULT 'bearer',
+    bearer_token TEXT,
     api_key_encrypted VARCHAR(1000),
     client_id VARCHAR(255),
     client_secret_encrypted VARCHAR(1000),
