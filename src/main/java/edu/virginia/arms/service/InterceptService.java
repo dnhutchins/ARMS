@@ -2,6 +2,7 @@ package edu.virginia.arms.service;
 
 import edu.virginia.arms.dto.response.InterceptCheckResponse;
 import edu.virginia.arms.entity.*;
+import edu.virginia.arms.entity.enums.InterceptBehavior;
 import edu.virginia.arms.repository.*;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -91,11 +92,20 @@ public class InterceptService {
                 }
             }
 
+            // Use the most recent active run's intercept behavior, fall back to campaign default
+            InterceptBehavior behavior = InterceptBehavior.ADVISORY;
+            for (ScopeItem si : items) {
+                if (si.getCampaignRun() != null && si.getCampaignRun().getInterceptBehavior() != null) {
+                    behavior = si.getCampaignRun().getInterceptBehavior();
+                    break;
+                }
+            }
+
             campaignInfos.add(InterceptCheckResponse.CampaignInfo.builder()
                     .campaignId(campaignId)
                     .campaignName(campaign.getName())
                     .itemCount(items.size())
-                    .behavior(campaign.getInterceptBehavior() != null ? campaign.getInterceptBehavior().name() : null)
+                    .behavior(behavior != null ? behavior.name() : null)
                     .audienceRelevant(audienceRelevant)
                     .redirectUrl("/attest/intercept/" + campaignId)
                     .build());

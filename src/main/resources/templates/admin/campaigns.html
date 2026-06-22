@@ -25,7 +25,6 @@
                     <tr>
                         <th>Campaign</th>
                         <th>Type</th>
-                        <th>Strategy</th>
                         <th style="width:140px;">Actions</th>
                     </tr>
                 </thead>
@@ -37,7 +36,6 @@
                                th:text="${campaign.name}">Campaign Name</a>
                         </td>
                         <td><span class="badge-arms badge-arms-info" th:text="${campaign.campaignType}">TYPE</span></td>
-                        <td th:text="${campaign.certifierStrategy}">OWNER</td>
                         <td>
                             <a th:href="@{/admin/campaigns/{id}/runs(id=${campaign.id})}"
                                class="btn-arms btn-arms-outline btn-sm">

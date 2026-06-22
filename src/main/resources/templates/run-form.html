@@ -2,7 +2,7 @@
 <html xmlns:th="http://www.thymeleaf.org" lang="en"
       th:replace="~{layout :: layout(~{::title}, ~{::main})}">
 <head>
-    <title>Start Run — ARMS</title>
+    <title>Create Run — ARMS</title>
 </head>
 <body>
 <main th:with="currentPage='campaign-detail'">
@@ -11,28 +11,126 @@
         <span class="arms-breadcrumb-sep">/</span>
         <a th:href="@{/campaigns/{id}(id=${campaign.id})}" th:text="${campaign.name}">Campaign</a>
         <span class="arms-breadcrumb-sep">/</span>
-        <span class="arms-breadcrumb-current">Start Run</span>
+        <span class="arms-breadcrumb-current">Create Run</span>
     </div>
 
     <div class="page-header">
-        <h1>Start Campaign Run</h1>
+        <h1>Create Campaign Run</h1>
         <p class="page-header-text">Campaign: <strong th:text="${campaign.name}">-</strong></p>
     </div>
 
-    <div class="arms-card" style="max-width:500px;">
+    <div class="arms-card" style="max-width:720px;">
         <div class="arms-card-header">
             <h3 class="arms-card-title"><i class="bi bi-play-circle"></i> Run Configuration</h3>
         </div>
         <div class="arms-card-body">
-            <form th:action="@{/campaigns/{id}/start-run(id=${campaign.id})}" method="post">
-                <div class="mb-4">
-                    <label class="form-label" for="description">Run Description <span class="text-muted">(optional)</span></label>
-                    <textarea class="form-control" id="description" name="description" rows="3"></textarea>
+            <form th:action="@{/campaigns/{id}/create-run(id=${campaign.id})}" th:object="${runConfig}" method="post">
+
+                <h5 class="mt-0 mb-3"><i class="bi bi-gear"></i> Run Settings</h5>
+
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <div class="mb-3">
+                            <label class="form-label" for="certifierStrategy">Certifier Strategy *</label>
+                            <select class="form-select" id="certifierStrategy" th:field="*{certifierStrategy}" required>
+                                <option value="OWNER">Owner (auto-assign)</option>
+                                <option value="DESIGNATED">Designated certifier</option>
+                                <option value="MANUAL">Manual assignment</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="mb-3">
+                            <label class="form-label" for="interceptBehavior">Intercept Behavior</label>
+                            <select class="form-select" id="interceptBehavior" th:field="*{interceptBehavior}">
+                                <option value="REQUIRE_COMPLETION">Require Completion</option>
+                                <option value="ALLOW_DEFERRAL">Allow Deferral</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="mb-3">
+                            <label class="form-label" for="remediationPolicy">Remediation Policy</label>
+                            <select class="form-select" id="remediationPolicy" th:field="*{remediationPolicy}">
+                                <option value="NONE">None</option>
+                                <option value="REMEDIATE">Remediate</option>
+                                <option value="ESCALATE">Escalate</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="mb-3">
+                            <label class="form-label" for="defaultAction">Default Action</label>
+                            <select class="form-select" id="defaultAction" th:field="*{defaultAction}">
+                                <option value="APPROVE">Approve</option>
+                                <option value="REVOKE">Revoke</option>
+                                <option value="ABSTAIN">Abstain</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="mb-3">
+                            <label class="form-label" for="startDate">Start Date</label>
+                            <input class="form-control" type="date" id="startDate" th:field="*{startDate}"/>
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="mb-3">
+                            <label class="form-label" for="endDate">End Date</label>
+                            <input class="form-control" type="date" id="endDate" th:field="*{endDate}"/>
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="mb-3">
+                            <label class="form-label" for="emailTemplate">Email Template</label>
+                            <input class="form-control" id="emailTemplate" th:field="*{emailTemplate}" placeholder="Template name"/>
+                        </div>
+                    </div>
                 </div>
 
-                <div class="d-flex gap-2">
+                <h5 class="mt-4 mb-3"><i class="bi bi-people"></i> Scope Assignment</h5>
+
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <div class="mb-3">
+                            <label class="form-label" for="autoAssign">Auto-assign Certifiers</label>
+                            <select class="form-select" id="autoAssign" th:field="*{autoAssign}">
+                                <option value="true">Yes</option>
+                                <option value="false">No</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="mb-3">
+                            <label class="form-label" for="includeSubordinateOrgs">Include Subordinate Orgs</label>
+                            <select class="form-select" id="includeSubordinateOrgs" th:field="*{includeSubordinateOrgs}">
+                                <option value="true">Yes</option>
+                                <option value="false">No</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+
+                <h5 class="mt-4 mb-3"><i class="bi bi-clock-history"></i> Reminders</h5>
+
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <div class="mb-3">
+                            <label class="form-label" for="reminderIntervalDays">Reminder Interval (days)</label>
+                            <input class="form-control form-input-narrow" type="number" id="reminderIntervalDays" th:field="*{reminderIntervalDays}" min="1"/>
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="mb-3">
+                            <label class="form-label" for="maxReminders">Max Reminders</label>
+                            <input class="form-control form-input-narrow" type="number" id="maxReminders" th:field="*{maxReminders}" min="0"/>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="d-flex gap-2 mt-4">
                     <button class="btn-arms btn-arms-orange" type="submit">
-                        <i class="bi bi-play-circle"></i> Start Run
+                        <i class="bi bi-plus-circle"></i> Create Run
                     </button>
                     <a class="btn-arms btn-arms-outline" th:href="@{/campaigns/{id}(id=${campaign.id})}">Cancel</a>
                 </div>

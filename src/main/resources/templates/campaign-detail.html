@@ -18,6 +18,14 @@
             <p class="page-header-text mb-0" th:text="${campaign.description}"></p>
         </div>
         <div class="d-flex gap-2 align-items-center">
+            <a th:href="@{/admin/campaigns/{id}/runs(id=${campaign.id})}"
+               class="btn btn-sm btn-outline-primary">
+                <i class="bi bi-diagram-3"></i> Manage Runs
+            </a>
+            <a th:href="@{/campaigns/{id}/create-run(id=${campaign.id})}"
+               class="btn btn-sm btn-arms btn-arms-orange">
+                <i class="bi bi-plus-circle"></i> Create Run
+            </a>
             <a th:href="@{/campaigns/{id}/manage-items(id=${campaign.id})}"
                class="btn btn-sm btn-outline-primary">
                 <i class="bi bi-box-seam"></i> Manage Items In Scope
@@ -26,54 +34,22 @@
     </div>
 
     <div class="row g-3 mb-4">
-        <div class="col-md-4">
+        <div class="col-md-6">
             <div class="arms-card h-100">
                 <div class="arms-card-body">
                     <div class="arms-dl">
                         <dt>Type</dt>
                         <dd><span class="badge-arms badge-arms-info" th:text="${campaign.campaignType}">TYPE</span></dd>
-                        <dt>Strategy</dt>
-                        <dd th:text="${campaign.certifierStrategy}">OWNER</dd>
-                        <dt>Intercept</dt>
-                        <dd th:text="${campaign.interceptBehavior}">—</dd>
-                        <dt>Default Action</dt>
-                        <dd th:text="${campaign.defaultAction}">—</dd>
-                        <dt>Start Date</dt>
-                        <dd th:text="${campaign.startDate != null ? #temporals.format(campaign.startDate, 'MMM dd, yyyy') : '—'}">—</dd>
-                        <dt>End Date</dt>
-                        <dd th:text="${campaign.endDate != null ? #temporals.format(campaign.endDate, 'MMM dd, yyyy') : '—'}">—</dd>
                     </div>
                 </div>
             </div>
         </div>
-        <div class="col-md-4">
+        <div class="col-md-6">
             <div class="arms-card h-100">
                 <div class="arms-card-body">
                     <div class="arms-dl">
-                        <dt>Campaign Type</dt>
-                        <dd th:text="${campaign.campaignType}">GROUP_ATTESTATION</dd>
-                        <dt>Certifier Strategy</dt>
-                        <dd th:text="${campaign.certifierStrategy}">OWNER</dd>
-                        <dt>Intercept Behavior</dt>
-                        <dd th:text="${campaign.interceptBehavior}">ALLOW_DEFERRAL</dd>
-                        <dt>Remediation Policy</dt>
-                        <dd th:text="${campaign.remediationPolicy}">AUTO_REMEDIATE</dd>
-                    </div>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-4">
-            <div class="arms-card h-100">
-                <div class="arms-card-body">
-                    <div class="arms-dl">
-                        <dt>Auto-assign</dt>
-                        <dd th:text="${campaign.autoAssign} ? 'Yes' : 'No'">No</dd>
-                        <dt>Subordinate Orgs</dt>
-                        <dd th:text="${campaign.includeSubordinateOrgs} ? 'Yes' : 'No'">No</dd>
-                        <dt>Reminder Interval</dt>
-                        <dd th:text="${campaign.reminderIntervalDays != null ? campaign.reminderIntervalDays + ' days' : '—'}">—</dd>
-                        <dt>Max Reminders</dt>
-                        <dd th:text="${campaign.maxReminders != null ? campaign.maxReminders : '—'}">—</dd>
+                        <dt>Active</dt>
+                        <dd th:text="${campaign.active} ? 'Yes' : 'No'">Yes</dd>
                     </div>
                 </div>
             </div>
@@ -85,6 +61,9 @@
                 </div>
                 <div class="arms-card-body">
                     <div class="d-flex flex-wrap gap-2">
+                        <a class="btn-arms btn-arms-orange" th:href="@{/admin/campaigns/{id}/runs(id=${campaign.id})}">
+                            <i class="bi bi-diagram-3"></i> Manage Runs
+                        </a>
                         <a class="btn-arms btn-arms-orange" th:href="@{/campaigns/{id}/manage-items(id=${campaign.id})}">
                             <i class="bi bi-box-seam"></i> Manage Items In Scope
                         </a>
@@ -159,12 +138,12 @@
                         <td><span class="badge-arms badge-arms-info" th:text="'#' + run.runNumber">#1</span></td>
                         <td>
                             <span class="badge-arms"
-                                  th:classappend="${run.state.equals('RUNNING') ? 'badge-arms-active' : (run.state.equals('COMPLETED') ? 'badge-arms-pending' : 'badge-arms-info')}"
-                                  th:text="${run.state}">RUNNING</span>
+                                  th:classappend="${run.state.equals('active') ? 'badge-arms-active' : (run.state.equals('pending') ? 'badge-arms-pending' : 'badge-arms-info')}"
+                                  th:text="${run.state}">pending</span>
                         </td>
-                        <td class="text-center" th:text="${run.discoveredCount}">0</td>
-                        <td class="text-center" th:text="${run.attestedCount}">0</td>
-                        <td class="text-center" th:text="${run.pendingCount}">0</td>
+                        <td class="text-center" th:text="${run.totalItems}">0</td>
+                        <td class="text-center" th:text="${run.decidedItems}">0</td>
+                        <td class="text-center" th:text="${run.pendingItems}">0</td>
                         <td th:text="${run.startedAt != null ? #temporals.format(run.startedAt, 'MMM dd, yyyy') : '-'}">-</td>
                         <td>
                             <a class="btn-arms btn-arms-outline btn-sm"
@@ -172,17 +151,20 @@
                                 <i class="bi bi-eye"></i> View
                             </a>
                             <a class="btn-arms btn-arms-outline btn-sm"
-                               th:href="@{/campaigns/runs/{runId}(runId=${run.id})}">
+                               th:href="@{/campaigns/{id}/runs/{runId}(id=${campaign.id}, runId=${run.id})}">
                                 <i class="bi bi-list-ul"></i> Items
                             </a>
-                            <span th:if="${run.state.equals('RUNNING')}">
-                                <form th:action="@{/admin/campaigns/{campaignId}/runs/{runId}/close(campaignId=${campaign.id}, runId=${run.id})}"
-                                      method="post" class="d-inline"
-                                      th:onsubmit="'return confirm(\'Close this run?\')'">
-                                    <button class="btn-arms btn-arms-danger btn-sm" type="submit">
-                                        <i class="bi bi-x-circle"></i> Close
-                                    </button>
-                                </form>
+                            <span th:if="${run.state.equals('pending')}">
+                                <a class="btn-arms btn-arms-orange btn-sm"
+                                   th:href="@{/campaigns/{id}/runs/{runId}/start(id=${campaign.id}, runId=${run.id})}">
+                                    <i class="bi bi-play-circle"></i> Start
+                                </a>
+                            </span>
+                            <span th:if="${run.state.equals('active')}">
+                                <a class="btn-arms btn-arms-danger btn-sm"
+                                   th:href="@{/campaigns/{id}/runs/{runId}/close(id=${campaign.id}, runId=${run.id})}">
+                                    <i class="bi bi-x-circle"></i> Close
+                                </a>
                             </span>
                         </td>
                     </tr>
@@ -190,7 +172,7 @@
                         <td colspan="7">
                             <div class="empty-state">
                                 <i class="bi bi-inbox"></i>
-                                <p>No runs yet. Click Discover to begin.</p>
+                                <p>No runs yet. <a th:href="@{/campaigns/{id}/create-run(id=${campaign.id})}">Create a run</a> to begin.</p>
                             </div>
                         </td>
                     </tr>

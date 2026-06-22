@@ -7,9 +7,11 @@
 <body>
 <main th:with="currentPage='admin-campaign-runs'">
     <div class="arms-breadcrumb">
-        <a th:href="@{/admin/campaigns}">Campaign Mgmt</a>
+        <a th:href="@{/campaigns}">Campaigns</a>
         <span class="arms-breadcrumb-sep">/</span>
-        <span class="arms-breadcrumb-current" th:text="${campaign.name}">Campaign</span>
+        <a th:href="@{/campaigns/{id}(id=${campaign.id})}" th:text="${campaign.name}">Campaign</a>
+        <span class="arms-breadcrumb-sep">/</span>
+        <span class="arms-breadcrumb-current">Manage Runs</span>
     </div>
 
     <div class="page-header">
@@ -18,8 +20,8 @@
                 <h1 th:text="${campaign.name}">Campaign Name</h1>
                 <p class="page-header-text">All runs for this campaign</p>
             </div>
-            <a class="btn-arms btn-arms-orange" th:href="@{/campaigns/{id}/start-run(id=${campaign.id})}">
-                <i class="bi bi-play-circle"></i> Start Run
+            <a class="btn-arms btn-arms-orange" th:href="@{/campaigns/{id}/create-run(id=${campaign.id})}">
+                <i class="bi bi-plus-circle"></i> Create Run
             </a>
         </div>
     </div>
@@ -31,6 +33,7 @@
                     <tr>
                         <th>Run #</th>
                         <th>Status</th>
+                        <th>Strategy</th>
                         <th>Started</th>
                         <th>Ended</th>
                         <th class="text-center">Items</th>
@@ -43,9 +46,10 @@
                         <td><span class="badge-arms badge-arms-info" th:text="'#' + run.runNumber">#1</span></td>
                         <td>
                             <span class="badge-arms"
-                                  th:classappend="${run.state.equals('active')} ? 'badge-arms-active' : 'badge-arms-pending'"
-                                  th:text="${run.state}">active</span>
+                                  th:classappend="${run.state.equals('active')} ? 'badge-arms-active' : (run.state.equals('pending') ? 'badge-arms-pending' : 'badge-arms-info')"
+                                  th:text="${run.state}">pending</span>
                         </td>
+                        <td th:text="${run.certifierStrategy}">OWNER</td>
                         <td th:if="${run.startedAt != null}" th:text="${#temporals.format(run.startedAt, 'MMM dd, yyyy HH:mm')}">—</td>
                         <td th:if="${run.startedAt == null}" class="text-muted">Not started</td>
                         <td th:if="${run.endedAt != null}" th:text="${#temporals.format(run.endedAt, 'MMM dd, yyyy HH:mm')}">—</td>
@@ -54,9 +58,19 @@
                         <td class="text-center" th:text="${run.decidedItems}">0</td>
                         <td>
                             <a class="btn-arms btn-arms-outline btn-sm"
+                               th:href="@{/campaigns/runs/{id}(id=${run.id})}">
+                                <i class="bi bi-eye"></i> View
+                            </a>
+                            <a class="btn-arms btn-arms-outline btn-sm"
                                th:href="@{/admin/runs/{id}/report(id=${run.id})}">
                                 <i class="bi bi-file-earmark-text"></i> Report
                             </a>
+                            <span th:if="${run.state.equals('pending')}">
+                                <a class="btn-arms btn-arms-orange btn-sm"
+                                   th:href="@{/campaigns/{id}/runs/{runId}/start(id=${campaign.id}, runId=${run.id})}">
+                                    <i class="bi bi-play-circle"></i> Start
+                                </a>
+                            </span>
                         </td>
                     </tr>
                 </tbody>

@@ -1,6 +1,7 @@
 package edu.virginia.arms.service;
 
 import edu.virginia.arms.dto.request.CampaignCreateRequest;
+import edu.virginia.arms.dto.request.CampaignRunCreateRequest;
 import edu.virginia.arms.dto.request.CampaignUpdateRequest;
 import edu.virginia.arms.dto.request.DecisionRequest;
 import edu.virginia.arms.dto.response.DecisionResponse;
@@ -9,7 +10,10 @@ import edu.virginia.arms.entity.Campaign;
 import edu.virginia.arms.entity.CampaignRun;
 import edu.virginia.arms.entity.Decision;
 import edu.virginia.arms.entity.ScopeItem;
+import edu.virginia.arms.entity.enums.CertifierStrategy;
 import edu.virginia.arms.entity.enums.DefaultAction;
+import edu.virginia.arms.entity.enums.InterceptBehavior;
+import edu.virginia.arms.entity.enums.RemediationPolicy;
 import edu.virginia.arms.repository.CampaignRepository;
 import edu.virginia.arms.repository.CampaignRunRepository;
 import edu.virginia.arms.repository.DecisionRepository;
@@ -26,6 +30,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -55,19 +60,8 @@ public class CampaignService {
                 .name(request.getName())
                 .description(request.getDescription())
                 .campaignType(request.getCampaignType())
-                .certifierStrategy(request.getCertifierStrategy())
-                .interceptBehavior(request.getInterceptBehavior())
-                .remediationPolicy(request.getRemediationPolicy())
-                .defaultAction(request.getDefaultAction() != null ? DefaultAction.valueOf(request.getDefaultAction()) : null)
-                .reminderIntervalDays(request.getReminderIntervalDays())
-                .maxReminders(request.getMaxReminders())
                 .contextData(request.getContextData())
                 .active(true)
-                .startDate(request.getStartDate())
-                .endDate(request.getEndDate())
-                .autoAssign(request.getAutoAssign())
-                .includeSubordinateOrgs(request.getIncludeSubordinateOrgs())
-                .emailTemplate(request.getEmailTemplate())
                 .build();
 
         if (request.getSarmSourceConnectorId() != null) {
@@ -113,39 +107,6 @@ public class CampaignService {
         if (request.getCampaignType() != null) {
             campaign.setCampaignType(request.getCampaignType());
         }
-        if (request.getCertifierStrategy() != null) {
-            campaign.setCertifierStrategy(request.getCertifierStrategy());
-        }
-        if (request.getInterceptBehavior() != null) {
-            campaign.setInterceptBehavior(request.getInterceptBehavior());
-        }
-        if (request.getRemediationPolicy() != null) {
-            campaign.setRemediationPolicy(request.getRemediationPolicy());
-        }
-        if (request.getDefaultAction() != null) {
-            campaign.setDefaultAction(DefaultAction.valueOf(request.getDefaultAction()));
-        }
-        if (request.getReminderIntervalDays() != null) {
-            campaign.setReminderIntervalDays(request.getReminderIntervalDays());
-        }
-        if (request.getMaxReminders() != null) {
-            campaign.setMaxReminders(request.getMaxReminders());
-        }
-        if (request.getStartDate() != null) {
-            campaign.setStartDate(request.getStartDate());
-        }
-        if (request.getEndDate() != null) {
-            campaign.setEndDate(request.getEndDate());
-        }
-        if (request.getAutoAssign() != null) {
-            campaign.setAutoAssign(request.getAutoAssign());
-        }
-        if (request.getIncludeSubordinateOrgs() != null) {
-            campaign.setIncludeSubordinateOrgs(request.getIncludeSubordinateOrgs());
-        }
-        if (request.getEmailTemplate() != null) {
-            campaign.setEmailTemplate(request.getEmailTemplate());
-        }
         if (request.getSarmSourceConnectorId() != null) {
             campaign.setSarmSourceConnector(
                     sarmSourceConnectorRepository.findById(request.getSarmSourceConnectorId())
@@ -176,7 +137,7 @@ public class CampaignService {
     }
 
     @Transactional
-    public CampaignRun startCampaignRun(UUID campaignId) {
+    public CampaignRun startCampaignRun(UUID campaignId, CampaignRunCreateRequest runConfig) {
         Campaign campaign = getCampaign(campaignId);
 
         // Prevent multiple active runs
@@ -186,10 +147,50 @@ public class CampaignService {
                     "Campaign already has an active run. Close the existing run first.");
         }
 
+        // Build run-level config: use provided values or fall back to campaign defaults
+        CertifierStrategy certifierStrategy = runConfig.getCertifierStrategy() != null
+                ? runConfig.getCertifierStrategy()
+                : CertifierStrategy.OWNER;
+        InterceptBehavior interceptBehavior = runConfig.getInterceptBehavior() != null
+                ? runConfig.getInterceptBehavior()
+                : InterceptBehavior.ADVISORY;
+        RemediationPolicy remediationPolicy = runConfig.getRemediationPolicy() != null
+                ? runConfig.getRemediationPolicy()
+                : RemediationPolicy.NONE;
+        DefaultAction defaultAction = runConfig.getDefaultAction() != null
+                ? DefaultAction.valueOf(runConfig.getDefaultAction())
+                : DefaultAction.ABSTAIN;
+        Integer reminderIntervalDays = runConfig.getReminderIntervalDays() != null
+                ? runConfig.getReminderIntervalDays()
+                : 7;
+        Integer maxReminders = runConfig.getMaxReminders() != null
+                ? runConfig.getMaxReminders()
+                : 3;
+        Boolean autoAssign = runConfig.getAutoAssign() != null
+                ? runConfig.getAutoAssign()
+                : false;
+        Boolean includeSubordinateOrgs = runConfig.getIncludeSubordinateOrgs() != null
+                ? runConfig.getIncludeSubordinateOrgs()
+                : false;
+        LocalDate startDate = runConfig.getStartDate();
+        LocalDate endDate = runConfig.getEndDate();
+        String emailTemplate = runConfig.getEmailTemplate();
+
         CampaignRun run = CampaignRun.builder()
                 .campaign(campaign)
                 .name(campaign.getName() + " - " + Instant.now().toString().substring(0, 10))
                 .state("pending")
+                .certifierStrategy(certifierStrategy)
+                .interceptBehavior(interceptBehavior)
+                .remediationPolicy(remediationPolicy)
+                .defaultAction(defaultAction)
+                .reminderIntervalDays(reminderIntervalDays)
+                .maxReminders(maxReminders)
+                .autoAssign(autoAssign)
+                .includeSubordinateOrgs(includeSubordinateOrgs)
+                .startDate(startDate)
+                .endDate(endDate)
+                .emailTemplate(emailTemplate)
                 .build();
 
         run = campaignRunRepository.save(run);

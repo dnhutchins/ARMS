@@ -1,6 +1,7 @@
 package edu.virginia.arms.controller.web;
 
 import edu.virginia.arms.dto.request.CampaignCreateRequest;
+import edu.virginia.arms.dto.request.CampaignRunCreateRequest;
 import edu.virginia.arms.dto.request.CampaignUpdateRequest;
 import edu.virginia.arms.dto.request.DecisionRequest;
 import edu.virginia.arms.dto.request.DecisionForm;
@@ -16,6 +17,7 @@ import edu.virginia.arms.entity.enums.CampaignType;
 import edu.virginia.arms.entity.enums.CertifierStrategy;
 import edu.virginia.arms.entity.enums.InterceptBehavior;
 import edu.virginia.arms.entity.enums.RemediationPolicy;
+import edu.virginia.arms.entity.enums.DefaultAction;
 import edu.virginia.arms.exception.ResourceNotFoundException;
 import edu.virginia.arms.repository.CampaignRepository;
 import edu.virginia.arms.repository.CampaignRunRepository;
@@ -76,12 +78,6 @@ public class CampaignController {
     public String newCampaignForm(Model model) {
         CampaignCreateRequest request = new CampaignCreateRequest();
         request.setCampaignType(CampaignType.GROUP_ATTESTATION);
-        request.setCertifierStrategy(CertifierStrategy.OWNER);
-        request.setInterceptBehavior(InterceptBehavior.ALLOW_DEFERRAL);
-        request.setRemediationPolicy(RemediationPolicy.REMEDIATE);
-        request.setAutoAssign(true);
-        request.setIncludeSubordinateOrgs(false);
-        request.setReminderIntervalDays(7);
         model.addAttribute("campaignForm", request);
         model.addAttribute("connectors", connectorService.listSarmSourceConnectors());
         model.addAttribute("emailConnectors", connectorService.listEmailConnectors());
@@ -105,17 +101,6 @@ public class CampaignController {
         form.setName(campaign.getName());
         form.setDescription(campaign.getDescription());
         form.setCampaignType(campaign.getCampaignType());
-        form.setCertifierStrategy(campaign.getCertifierStrategy());
-        form.setInterceptBehavior(campaign.getInterceptBehavior());
-        form.setDefaultAction(campaign.getDefaultAction() != null ? campaign.getDefaultAction().name() : null);
-        form.setRemediationPolicy(campaign.getRemediationPolicy());
-        form.setStartDate(campaign.getStartDate());
-        form.setEndDate(campaign.getEndDate());
-        form.setAutoAssign(campaign.getAutoAssign());
-        form.setIncludeSubordinateOrgs(campaign.getIncludeSubordinateOrgs());
-        form.setEmailTemplate(campaign.getEmailTemplate());
-        form.setReminderIntervalDays(campaign.getReminderIntervalDays());
-        form.setMaxReminders(campaign.getMaxReminders());
         if (campaign.getSarmSourceConnector() != null) {
             form.setSarmSourceConnectorId(campaign.getSarmSourceConnector().getId());
         }
@@ -171,33 +156,106 @@ public class CampaignController {
     }
 
     /**
-     * Start new run form.
-     * GET /campaigns/{id}/start-run
+     * Create new run form.
+     * GET /campaigns/{id}/create-run
      */
-    @GetMapping("/{id}/start-run")
+    @GetMapping("/{id}/create-run")
     @PreAuthorize("hasRole('ADMIN') or hasRole('CAMPAIGN_MANAGER')")
     public String newRunForm(@PathVariable UUID id, Model model) {
         Campaign campaign = campaignRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Campaign", id.toString()));
+
+        CampaignRunCreateRequest runConfig = new CampaignRunCreateRequest();
+        // Pre-populate from campaign defaults (now stored per-run, so use sensible defaults)
+        runConfig.setCertifierStrategy(CertifierStrategy.OWNER);
+        runConfig.setInterceptBehavior(InterceptBehavior.ALLOW_DEFERRAL);
+        runConfig.setRemediationPolicy(RemediationPolicy.REMEDIATE);
+        runConfig.setDefaultAction("abstain");
+        runConfig.setReminderIntervalDays(7);
+        runConfig.setMaxReminders(3);
+        runConfig.setAutoAssign(true);
+        runConfig.setIncludeSubordinateOrgs(false);
+
         model.addAttribute("campaign", campaign);
-        model.addAttribute("pageTitle", "Start Run for " + campaign.getName());
+        model.addAttribute("runConfig", runConfig);
+        model.addAttribute("pageTitle", "Create Run for " + campaign.getName());
         return "run-form";
     }
 
     /**
-     * Start a new run.
-     * POST /campaigns/{id}/start-run
+     * Create a new run (stays in pending state).
+     * POST /campaigns/{id}/create-run
      */
-    @PostMapping("/{id}/start-run")
+    @PostMapping("/{id}/create-run")
     @PreAuthorize("hasRole('ADMIN') or hasRole('CAMPAIGN_MANAGER')")
-    public String startRun(@PathVariable UUID id, RedirectAttributes redirectAttributes) {
+    public String createRun(@PathVariable UUID id,
+                           @ModelAttribute("runConfig") CampaignRunCreateRequest runConfig,
+                           RedirectAttributes redirectAttributes) {
         try {
-            CampaignRun run = campaignService.startCampaignRun(id);
-            redirectAttributes.addFlashAttribute("message", "Run #" + run.getName() + " started.");
-            return "redirect:/campaigns/" + id;
+            CampaignRun run = campaignService.startCampaignRun(id, runConfig);
+            redirectAttributes.addFlashAttribute("message", "Run #" + run.getRunNumber() + " created (pending).");
+            return "redirect:/campaigns/runs/" + run.getId() + "/review";
         } catch (Exception e) {
             redirectAttributes.addFlashAttribute("error", e.getMessage());
-            return "redirect:/campaigns/" + id;
+            return "redirect:/campaigns/" + id + "/create-run";
+        }
+    }
+
+    /**
+     * Review a pending run before starting it.
+     * GET /campaigns/runs/{runId}/review
+     */
+    @GetMapping("/runs/{runId}/review")
+    @PreAuthorize("hasRole('ADMIN') or hasRole('CAMPAIGN_MANAGER')")
+    public String reviewRun(@PathVariable UUID runId, Model model) {
+        CampaignRun run = campaignRunRepository.findById(runId)
+                .orElseThrow(() -> new ResourceNotFoundException("CampaignRun", runId.toString()));
+
+        if (!run.isPending()) {
+            // Not pending — just show the run detail page instead
+            return "redirect:/campaigns/" + run.getCampaign().getId() + "/runs/" + runId;
+        }
+
+        model.addAttribute("run", run);
+        model.addAttribute("campaignId", run.getCampaign().getId());
+        model.addAttribute("pageTitle", "Review Run #" + run.getRunNumber());
+        return "run-review";
+    }
+
+    /**
+     * Show start/run confirmation page.
+     * GET /campaigns/{id}/runs/{runId}/start
+     */
+    @GetMapping("/{id}/runs/{runId}/start")
+    @PreAuthorize("hasRole('ADMIN') or hasRole('CAMPAIGN_MANAGER')")
+    public String showStartRun(@PathVariable UUID id,
+                               @PathVariable UUID runId,
+                               Model model) {
+        CampaignRun run = campaignRunRepository.findById(runId)
+                .orElseThrow(() -> new ResourceNotFoundException("CampaignRun", runId.toString()));
+
+        model.addAttribute("run", run);
+        model.addAttribute("campaignId", id);
+        model.addAttribute("pageTitle", "Start Run #" + run.getRunNumber());
+        return "start-run";
+    }
+
+    /**
+     * Start (activate) a pending run.
+     * POST /campaigns/{id}/runs/{runId}/start
+     */
+    @PostMapping("/{id}/runs/{runId}/start")
+    @PreAuthorize("hasRole('ADMIN') or hasRole('CAMPAIGN_MANAGER')")
+    public String startRun(@PathVariable UUID id,
+                           @PathVariable UUID runId,
+                           RedirectAttributes redirectAttributes) {
+        try {
+            campaignService.activateRun(runId);
+            redirectAttributes.addFlashAttribute("message", "Run #" + runId + " started.");
+            return "redirect:/campaigns/" + id + "/runs/" + runId;
+        } catch (Exception e) {
+            redirectAttributes.addFlashAttribute("error", "Failed to start run: " + e.getMessage());
+            return "redirect:/campaigns/runs/" + runId + "/review";
         }
     }
 
@@ -284,17 +342,6 @@ public class CampaignController {
             updateRequest.setName(request.getName());
             updateRequest.setDescription(request.getDescription());
             updateRequest.setCampaignType(request.getCampaignType());
-            updateRequest.setCertifierStrategy(request.getCertifierStrategy());
-            updateRequest.setInterceptBehavior(request.getInterceptBehavior());
-            updateRequest.setDefaultAction(request.getDefaultAction());
-            updateRequest.setRemediationPolicy(request.getRemediationPolicy());
-            updateRequest.setReminderIntervalDays(request.getReminderIntervalDays());
-            updateRequest.setMaxReminders(request.getMaxReminders());
-            updateRequest.setStartDate(request.getStartDate());
-            updateRequest.setEndDate(request.getEndDate());
-            updateRequest.setAutoAssign(request.getAutoAssign());
-            updateRequest.setIncludeSubordinateOrgs(request.getIncludeSubordinateOrgs());
-            updateRequest.setEmailTemplate(request.getEmailTemplate());
             updateRequest.setSarmSourceConnectorId(request.getSarmSourceConnectorId());
             updateRequest.setEmailConnectorId(request.getEmailConnectorId());
             updateRequest.setCertifierSourceConnectorId(request.getCertifierSourceConnectorId());

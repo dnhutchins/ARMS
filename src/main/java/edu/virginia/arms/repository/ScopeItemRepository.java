@@ -41,7 +41,7 @@ public interface ScopeItemRepository extends JpaRepository<ScopeItem, UUID> {
     @Query("SELECT DISTINCT si FROM ScopeItem si LEFT JOIN si.campaignRun cr " +
            "WHERE si.status = 'pending' AND si.deletedAt IS NULL " +
            "AND si.dueDate IS NOT NULL AND si.dueDate <= :now " +
-           "AND si.reminderCount < cr.campaign.maxReminders " +
+           "AND si.reminderCount < cr.maxReminders " +
            "ORDER BY si.dueDate ASC")
     List<ScopeItem> findOverdueForReminders(@Param("now") java.time.Instant now);
 

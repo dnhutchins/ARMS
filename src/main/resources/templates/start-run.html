@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="en"
+      th:replace="~{layout :: layout(~{::title}, ~{::main})}">
+<head>
+    <title>Start Run — ARMS</title>
+</head>
+<body>
+<main th:with="currentPage='admin-campaign-runs'">
+    <div class="arms-breadcrumb">
+        <a th:href="@{/campaigns}">Campaigns</a>
+        <span class="arms-breadcrumb-sep">/</span>
+        <a th:href="@{/campaigns/{id}(id=${run.campaign.id})}" th:text="${run.campaign.name}">Campaign</a>
+        <span class="arms-breadcrumb-sep">/</span>
+        <a th:href="@{/campaigns/runs/{id}(id=${run.id})}">Run #<span th:text="${run.runNumber}">1</span></a>
+        <span class="arms-breadcrumb-sep">/</span>
+        <span class="arms-breadcrumb-current">Start Run</span>
+    </div>
+
+    <div class="arms-card" style="max-width:500px;">
+        <div class="arms-card-header">
+            <h3 class="arms-card-title">Start Run #<span th:text="${run.runNumber}">1</span></h3>
+        </div>
+        <div class="arms-card-body">
+            <p>Are you sure you want to start run <strong th:text="${run.name}">Run Name</strong>?
+               This will activate the run and begin scope item discovery from the connected source system.</p>
+            <form th:action="@{/campaigns/{id}/runs/{runId}/start(id=${campaignId}, runId=${run.id})}" method="post">
+                <button class="btn-arms btn-arms-orange" type="submit">
+                    <i class="bi bi-play-circle"></i> Start Run
+                </button>
+                <a class="btn-arms btn-arms-outline"
+                   th:href="@{/campaigns/runs/{id}(id=${run.id})}">Cancel</a>
+            </form>
+        </div>
+    </div>
+</main>
+</body>
+</html>

@@ -57,6 +57,53 @@
         </div>
     </div>
 
+    <!-- Run config details -->
+    <div class="arms-card mb-4">
+        <div class="arms-card-header">
+            <h3 class="arms-card-title"><i class="bi bi-gear"></i> Run Configuration</h3>
+        </div>
+        <div class="arms-card-body">
+            <div class="row g-3">
+                <div class="col-md-6">
+                    <div class="arms-dl">
+                        <dt>Certifier Strategy</dt>
+                        <dd th:text="${run.certifierStrategy}">OWNER</dd>
+                        <dt>Intercept Behavior</dt>
+                        <dd th:text="${run.interceptBehavior}">ALLOW_DEFERRAL</dd>
+                        <dt>Default Action</dt>
+                        <dd th:text="${run.defaultAction}">ABSTAIN</dd>
+                        <dt>Remediation Policy</dt>
+                        <dd th:text="${run.remediationPolicy}">NONE</dd>
+                    </div>
+                </div>
+                <div class="col-md-6">
+                    <div class="arms-dl">
+                        <dt>Auto-assign Certifiers</dt>
+                        <dd th:text="${run.autoAssign} ? 'Yes' : 'No'">No</dd>
+                        <dt>Include Subordinate Orgs</dt>
+                        <dd th:text="${run.includeSubordinateOrgs} ? 'Yes' : 'No'">No</dd>
+                        <dt>Reminder Interval</dt>
+                        <dd th:text="${run.reminderIntervalDays != null ? run.reminderIntervalDays + ' days' : '—'}">—</dd>
+                        <dt>Max Reminders</dt>
+                        <dd th:text="${run.maxReminders != null ? run.maxReminders : '—'}">—</dd>
+                        <th:block th:if="${run.startDate != null}">
+                            <dt>Start Date</dt>
+                            <dd th:text="${#temporals.format(run.startDate, 'MMM dd, yyyy')}">—</dd>
+                        </th:block>
+                        <th:block th:if="${run.endDate != null}">
+                            <dt>End Date</dt>
+                            <dd th:text="${#temporals.format(run.endDate, 'MMM dd, yyyy')}">—</dd>
+                        </th:block>
+                        <th:block th:if="${run.emailTemplate != null}">
+                            <dt>Email Template</dt>
+                            <dd th:text="${run.emailTemplate}">—</dd>
+                        </th:block>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- Run details -->
     <div class="arms-card">
         <div class="arms-card-header">

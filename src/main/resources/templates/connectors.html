@@ -11,21 +11,6 @@
         <p class="page-header-text">Manage source system connectors for identity and attestation integration</p>
     </div>
 
-    <div th:if="${message}" class="alert-arms alert-arms-success" role="alert">
-        <i class="bi bi-check-circle-fill"></i>
-        <span th:text="${message}">Success</span>
-        <a class="ms-auto" style="cursor:pointer" onclick="this.parentElement.remove()">
-            <i class="bi bi-x"></i>
-        </a>
-    </div>
-    <div th:if="${error}" class="alert-arms alert-arms-danger" role="alert">
-        <i class="bi bi-exclamation-triangle-fill"></i>
-        <span th:text="${error}">Error</span>
-        <a class="ms-auto" style="cursor:pointer" onclick="this.parentElement.remove()">
-            <i class="bi bi-x"></i>
-        </a>
-    </div>
-
     <div class="d-flex justify-content-between align-items-center mb-3">
         <a href="/connectors/new/type-select" class="btn-arms btn-arms-primary">
             <i class="bi bi-plus-circle me-1"></i>New Connector

@@ -1,6 +1,7 @@
 package edu.virginia.arms.controller.web;
 
 import edu.virginia.arms.dto.request.AuthSourceConnectorCreateRequest;
+import edu.virginia.arms.dto.request.CampaignRunCreateRequest;
 import edu.virginia.arms.dto.request.CertifierSourceConnectorCreateRequest;
 import edu.virginia.arms.dto.request.ConnectorCreateRequest;
 import edu.virginia.arms.dto.request.EmailConnectorCreateRequest;
@@ -442,7 +443,8 @@ public class ConnectorController {
                                  @RequestParam UUID campaignId,
                                  RedirectAttributes redirectAttributes) {
         try {
-            CampaignRun run = campaignService.startCampaignRun(campaignId);
+            CampaignRunCreateRequest runConfig = new CampaignRunCreateRequest();
+            CampaignRun run = campaignService.startCampaignRun(campaignId, runConfig);
             int count = connectorService.discoverScopeItems(id, run.getId());
             redirectAttributes.addFlashAttribute("message",
                     "Discovered " + count + " scope items from connector.");

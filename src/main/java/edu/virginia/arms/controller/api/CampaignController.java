@@ -1,6 +1,7 @@
 package edu.virginia.arms.controller.api;
 
 import edu.virginia.arms.dto.request.CampaignCreateRequest;
+import edu.virginia.arms.dto.request.CampaignRunCreateRequest;
 import edu.virginia.arms.dto.request.CampaignUpdateRequest;
 import edu.virginia.arms.entity.Campaign;
 import edu.virginia.arms.entity.CampaignRun;
@@ -61,8 +62,10 @@ public class CampaignController {
     @Operation(summary = "Start a new run for a campaign")
     @PreAuthorize("hasRole('ADMIN') or hasRole('CAMPAIGN_MANAGER')")
     @PostMapping("/{id}/runs")
-    public ResponseEntity<CampaignRun> startRun(@PathVariable UUID id) {
-        CampaignRun run = campaignService.startCampaignRun(id);
+    public ResponseEntity<CampaignRun> startRun(@PathVariable UUID id,
+                                                 @RequestBody(required = false) CampaignRunCreateRequest runConfig) {
+        CampaignRunCreateRequest config = runConfig != null ? runConfig : new CampaignRunCreateRequest();
+        CampaignRun run = campaignService.startCampaignRun(id, config);
         return ResponseEntity.status(HttpStatus.CREATED).body(run);
     }
 

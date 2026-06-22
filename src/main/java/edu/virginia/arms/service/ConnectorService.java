@@ -461,8 +461,7 @@ public class ConnectorService {
                     .map(SarmScopeItem.SarmDecisionOption::getValue)
                     .toList()
                 : List.of("approve", "revoke", "remove", "defer", "abstain"));
-        existing.setDueDate(java.time.Instant.now().plusSeconds(
-                campaign.getReminderIntervalDays() * 86400L));
+        existing.setDueDate(java.time.Instant.now().plusSeconds(7 * 86400L));
         // Preserve status and decision — only reset to pending if it was undecided
         if (existing.isDecided()) {
             // Keep decided status and decision entity
@@ -592,7 +591,7 @@ public class ConnectorService {
                     .toList()
                 : List.of("approve", "revoke", "remove", "defer", "abstain"));
         existing.setDueDate(java.time.Instant.now().plusSeconds(
-                campaign.getReminderIntervalDays() * 86400L));
+                campaignRun.getReminderIntervalDays() * 86400L));
         // Preserve status and decision — only reset to pending if it was undecided
         if (existing.isDecided()) {
             // Keep decided status and decision entity
@@ -628,8 +627,7 @@ public class ConnectorService {
                             .map(SarmScopeItem.SarmDecisionOption::getValue)
                             .toList()
                         : List.of("approve", "revoke", "remove", "defer", "abstain"))
-                .dueDate(java.time.Instant.now().plusSeconds(
-                        campaign.getReminderIntervalDays() * 86400L))
+                .dueDate(java.time.Instant.now().plusSeconds(7 * 86400L))
                 .status("pending")
                 .build();
     }
@@ -662,7 +660,7 @@ public class ConnectorService {
                             .toList()
                         : List.of("approve", "revoke", "remove", "defer", "abstain"))
                 .dueDate(java.time.Instant.now().plusSeconds(
-                        campaign.getReminderIntervalDays() * 86400L))
+                        campaignRun.getReminderIntervalDays() * 86400L))
                 .status("pending")
                 .build();
     }
@@ -861,11 +859,11 @@ public class ConnectorService {
 
         // dueDate
         if (!Objects.equals(existing.getDueDate(), sarmItem.getMeta() != null && sarmItem.getMeta().getLastModified() != null
-                ? java.time.Instant.now().plusSeconds(campaign.getReminderIntervalDays() * 86400L) : null)) {
+                ? java.time.Instant.now().plusSeconds(7 * 86400L) : null)) {
             // Only flag dueDate if it's significantly different (more than 1 day)
             if (existing.getDueDate() != null) {
                 long diffDays = java.time.Duration.between(java.time.Instant.now(), existing.getDueDate()).toDays();
-                if (Math.abs(diffDays - campaign.getReminderIntervalDays()) > 1) {
+                if (Math.abs(diffDays - 7) > 1) {
                     deltas.put("dueDate", ScopeItemDeltaItem.FieldDelta.builder()
                             .field("Due Date").oldValue(existing.getDueDate()).newValue(null).build());
                 }
@@ -980,8 +978,7 @@ public class ConnectorService {
                     }
                     // Reset due date for undecided items
                     if (!item.isDecided()) {
-                        item.setDueDate(java.time.Instant.now().plusSeconds(
-                                campaign.getReminderIntervalDays() * 86400L));
+                        item.setDueDate(java.time.Instant.now().plusSeconds(7 * 86400L));
                     }
                 }
                 scopeItemRepository.save(item);

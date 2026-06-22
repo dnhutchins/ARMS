@@ -1,13 +1,9 @@
 package edu.virginia.arms.dto.request;
 
 import edu.virginia.arms.entity.enums.CampaignType;
-import edu.virginia.arms.entity.enums.CertifierStrategy;
-import edu.virginia.arms.entity.enums.InterceptBehavior;
-import edu.virginia.arms.entity.enums.RemediationPolicy;
 import jakarta.validation.constraints.NotBlank;
 import lombok.Data;
 
-import java.time.LocalDate;
 import java.util.Map;
 import java.util.UUID;
 
@@ -27,29 +23,9 @@ public class CampaignCreateRequest {
 
     private CampaignType campaignType;
 
-    private CertifierStrategy certifierStrategy;
-
-    private InterceptBehavior interceptBehavior;
-
-    private RemediationPolicy remediationPolicy;
-
-    private String defaultAction = "abstain";
-
-    private Integer reminderIntervalDays = 7;
-
-    private Integer maxReminders = 3;
-
     private Boolean active = true;
 
     private Map<String, Object> contextData;
-
-    // Scope assignment
-    private LocalDate startDate;
-    private LocalDate endDate;
-    private Boolean autoAssign;
-    private Boolean includeSubordinateOrgs;
-
-    private String emailTemplate;
 
     // SARM source connector for scope item retrieval
     private UUID sarmSourceConnectorId;
