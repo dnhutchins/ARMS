@@ -284,7 +284,7 @@ docker-compose up -d
 | **docker-compose-swarm.yml** | Ready | Secrets, configs, rolling updates, Redis cache, DB_PORT/DB_NAME |
 | **startup.sh** | Ready | Bridges Swarm file-secrets to env vars, includes JVM container flags |
 | **redeploy_with_grace.sh** | **REQUIRED** | Use for ALL Swarm deploys — handles stack removal + volume cleanup |
-| **Flyway migrations** | 3 migrations | `V1__Create_base_tables.sql`, `V2__Create_users_table.sql`, `V3__Fix_enum_column_types.sql` |
+| **Flyway migrations** | migrations through V10 | `V1__Create_base_tables.sql` (consolidated) plus incremental V6–V10; V10 adds `arms_sarm_events` for the §7 event webhook |
 | **Entity mappings** | Fixed | Decision, CommunicationLog, RemediationDispatch, Connector, User extend BaseEntity. AuditLog standalone. |
 | **Tests** | Zero | `src/test/java/` is empty. Dependencies declared in pom.xml |
 | **Logging** | Plain-text | Should be JSON per CLAUDE.md spec |
@@ -330,6 +330,7 @@ docker-compose up -d
 | `DecisionService.recordDecision()` | Overlaps with `CampaignService.recordDecision()` | Duplicate logic — both record decisions with slight differences. Both now dispatch to the SARM source via `ConnectorService.dispatchDecision` (§5). |
 | **No SAML2/OIDC client config** | Only OAuth2 resource server (JWT) | `application.yaml` has no `spring.security.oauth2.client` section |
 | **No email/notification sending** | `NotificationChannel` enum exists but unused | No actual email infrastructure |
+| `SarmEventService.handleScopeDiscovered()` | Records the §4.6 push signal only | Does not auto-trigger re-discovery; an operator/scheduler must call `ConnectorService.discoverScopeItems` |
 | **No @Scheduled methods** | `@EnableScheduling` present but no scheduled tasks | No reminders, expirations, or cleanup |
 | **SARM roles** | ARMS is the **Attestation Engine (AE)**, not a Source System | As the AE it CONSUMES `/sarm/v1/ScopeItems` and POSTs to `/sarm/v1/Decisions` on the Source System (client role, via `SarmClient`), and EXPOSES `/sarm/v1/Intercept/check` (§6) plus an event webhook receiver (§7). It does NOT implement ScopeItems/Decisions as *producer* endpoints — that is the Source System's side. |
 
@@ -337,7 +338,7 @@ docker-compose up -d
 
 **Exposed by ARMS (server side):**
 - **`GET /sarm/v1/Intercept/check`** (§6) — ✅ implemented (`SarmInterceptController` + `InterceptService.checkInterceptVerdict`). Returns the v0.3 verdict shape (`action`/`redirectUrl`/`message`), reconciling to the most restrictive action. Public/fail-open, cacheable. The legacy `/arms/api/v1/intercept/check` (richer campaign shape) remains for the ARMS UI only.
-- **Inbound event webhook** (§7) — ❌ not implemented. Should accept the event envelope, use event `id` as idempotency key, ignore unrecognized `type`s; handles `remediation.confirmed` (async completion, §5.4) and `scope.discovered` (§4.6 push).
+- **`POST /sarm/v1/events` inbound event webhook** (§7) — ✅ implemented (`SarmEventController` + `SarmEventService`). Accepts the event envelope (`SarmEvent` DTO), persists each event to `arms_sarm_events` (migration V10) keyed on the SS-supplied event `id` for at-least-once idempotency (§7.3 — duplicates return `status:"duplicate"`, never reprocessed). Recognizes two *conventional* types: `remediation.confirmed` (correlates by `data.scopeItemId` = opaque source id → local `ScopeItem` → confirms the most recent open `RemediationDispatch`, closing the §5.4 async loop) and `scope.discovered` (records the §4.6 push signal). Unrecognized types are accepted and ignored (§7.2). Errors use the SCIM Error object (§10). Sits behind the JWT-authenticated `/sarm/v1/**` chain; missing `id` → 400. Never fails the webhook on a processing error (records `outcome:error`, still acks).
 
 **Consumed by ARMS (client side, via `SarmClient`):**
 - **`GET /sarm/v1/ScopeItems` + `/{id}`** (§4) — ✅ scope discovery (paginated fetch). Single-item conditional GET (`If-None-Match`) not yet used.
@@ -360,7 +361,7 @@ docker-compose up -d
 - Tests (unit, integration, E2E)
 - JSON logging (currently plain-text)
 - SAML2 and OIDC client configuration (only OAuth2 resource server for JWT)
-- Event/Webhook system (SARM v0.3 §7 — envelope-only, unidirectional SS→AE)
+- Event/Webhook receiver (SARM v0.3 §7) — ✅ implemented at `POST /sarm/v1/events` (envelope-only, at-least-once idempotency, `remediation.confirmed` + `scope.discovered`)
 - Scheduled tasks (reminders, expirations, cleanup)
 - CI/CD pipeline
 - Registry push step for multi-node Swarm
@@ -451,6 +452,5 @@ ARMS is the **Attestation Engine**, so it consumes the Source System's `/sarm/v1
 - ✅ **Intercept Check** (§6) migrated to the v0.3 verdict shape (`SarmInterceptController`, `InterceptService.checkInterceptVerdict`). Reconciles multiple campaigns to the most restrictive action; fail-open; cacheable.
 - ✅ **Scope discovery client** (§4) and **capabilities handshake** (§4.7) via `SarmClient`.
 - ✅ **Decision notification client** (§5): `SarmClient.sendDecision` + wire DTO `SarmDecision` (no `campaignId`), dispatched from both `CampaignService.recordDecision`/`bulkAttest` and `DecisionService.recordDecision` via `ConnectorService.dispatchDecision`. Fail-soft; outcome recorded as a `RemediationDispatch`.
-- ❌ **Event/webhook receiver** (§7) inbound handling (`remediation.confirmed`, `scope.discovered`) not implemented.
+- ✅ **Event/webhook receiver** (§7): `POST /sarm/v1/events` (`SarmEventController` + `SarmEventService`, `arms_sarm_events` table via V10). Envelope-only, at-least-once idempotency on event `id`, unrecognized types ignored (§7.2). Handles `remediation.confirmed` (§5.4 async completion → confirms `RemediationDispatch`) and `scope.discovered` (§4.6 push signal, recorded for re-sync).
 - ❌ **Message signing** (§11.6) not implemented; `SarmSourceConnector` stores `acceptedEvents`/`conformanceLevel`/handshake fields that align with §4.7.
-- Event/webhook envelope (§7) inbound handling (`remediation.confirmed`, `scope.discovered`) is not implemented.
