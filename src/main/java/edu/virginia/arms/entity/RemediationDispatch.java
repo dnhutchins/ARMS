@@ -27,8 +27,8 @@ public class RemediationDispatch extends BaseEntity {
     @Column(name = "scope_item_id", nullable = false)
     private UUID scopeItemId;
 
-    @Column(name = "campaign_run_id", nullable = false)
-    private UUID campaignRunId;
+    @Column(name = "campaign_id", nullable = false)
+    private UUID campaignId;
 
     /**
      * The decision that triggered this remediation (revoke, remove).

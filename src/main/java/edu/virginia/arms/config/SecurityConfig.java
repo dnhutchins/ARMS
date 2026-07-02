@@ -181,13 +181,15 @@ public class SecurityConfig {
     @Bean
     @Order(1)
     public SecurityFilterChain apiFilterChain(HttpSecurity http) throws Exception {
-        // Match API paths but exclude /intercept/** (public, called by IdPs)
+        // Match API paths but exclude intercept endpoints (public, called by IdPs)
         RequestMatcher apiWithExclusion = request -> {
             String path = request.getRequestURI();
             if (!API_MATCHER.matches(request)) {
                 return false;
             }
-            return !path.startsWith("/arms/api/v1/intercept/");
+            // Intercept Check endpoints fail open and are called by IdPs, not JWT clients
+            return !path.startsWith("/arms/api/v1/intercept/")
+                    && !path.startsWith("/sarm/v1/Intercept/");
         };
 
         http
@@ -247,6 +249,8 @@ public class SecurityConfig {
                 // Intercept Check API — can be called by trusted IdPs
                 // In production, restrict to specific client IPs or require mTLS
                 .requestMatchers(HttpMethod.GET, "/arms/api/v1/intercept/**").permitAll()
+                // SARM v0.3 §6 Intercept Check — verdict-only, fail-open, IdP-callable (§11.3)
+                .requestMatchers(HttpMethod.GET, "/sarm/v1/Intercept/**").permitAll()
 
                 // SARM spec-compliant Scope Discovery and Decision Notification APIs
                 // These are for machine-to-machine auth (OAuth 2.0 Bearer / mTLS)

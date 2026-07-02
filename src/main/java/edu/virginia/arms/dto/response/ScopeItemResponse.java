@@ -31,7 +31,7 @@ public class ScopeItemResponse {
     private Integer reminderCount;
     private Integer deferralCount;
     private DecisionResponse decision;
-    private UUID campaignRunId;
+    private UUID campaignId;
 
     @Data
     @Builder

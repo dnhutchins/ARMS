@@ -11,7 +11,7 @@
         <span class="arms-breadcrumb-sep">/</span>
         <a th:href="@{/campaigns/{id}(id=${run.campaign.id})}" th:text="${run.campaign.name}">Campaign</a>
         <span class="arms-breadcrumb-sep">/</span>
-        <a th:href="@{/campaigns/runs/{id}(id=${run.id})}">Run #<span th:text="${run.runNumber}">1</span></a>
+        <a th:href="@{/campaigns/{id}/runs/{runId}(id=${campaignId}, runId=${run.id})}">Run #<span th:text="${run.runNumber}">1</span></a>
         <span class="arms-breadcrumb-sep">/</span>
         <span class="arms-breadcrumb-current">Close Run</span>
     </div>
@@ -28,7 +28,7 @@
                     <i class="bi bi-check-circle"></i> Close Run
                 </button>
                 <a class="btn-arms btn-arms-outline"
-                   th:href="@{/campaigns/runs/{id}(id=${run.id})}">Cancel</a>
+                   th:href="@{/campaigns/{id}/runs/{runId}(id=${campaignId}, runId=${run.id})}">Cancel</a>
             </form>
         </div>
     </div>

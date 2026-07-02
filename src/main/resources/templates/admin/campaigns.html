@@ -41,6 +41,10 @@
                                class="btn-arms btn-arms-outline btn-sm">
                                 <i class="bi bi-kanban"></i> Run History
                             </a>
+                            <a th:href="@{/campaigns/{id}/create-run(id=${campaign.id})}"
+                               class="btn-arms btn-arms-outline btn-sm">
+                                <i class="bi bi-plus-circle"></i> Create Run
+                            </a>
                         </td>
                     </tr>
                 </tbody>

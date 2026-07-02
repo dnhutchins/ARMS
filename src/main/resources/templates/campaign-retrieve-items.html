@@ -158,7 +158,7 @@
                         <td th:text="${item.certifierHint ?: '—'}">certifier</td>
                         <td>
                             <span class="badge-arms"
-                                  th:classappend="${item.localStatus.equals('decided') ? 'badge-arms-active' : 'badge-arms-pending'}"
+                                  th:classappend="${item.localStatus == 'decided' ? 'badge-arms-active' : 'badge-arms-pending'}"
                                   th:text="${item.localStatus}">pending</span>
                         </td>
                         <td>
@@ -208,7 +208,7 @@
                         <td th:text="${item.certifierHint ?: '—'}">certifier</td>
                         <td>
                             <span class="badge-arms"
-                                  th:classappend="${item.localStatus.equals('decided') ? 'badge-arms-active' : 'badge-arms-pending'}"
+                                  th:classappend="${item.localStatus == 'decided' ? 'badge-arms-active' : 'badge-arms-pending'}"
                                   th:text="${item.localStatus}">pending</span>
                         </td>
                         <td>
@@ -306,7 +306,7 @@
                         <td th:text="${item.certifierHint ?: '—'}">certifier</td>
                         <td>
                             <span class="badge-arms"
-                                  th:classappend="${item.localStatus.equals('decided') ? 'badge-arms-active' : 'badge-arms-pending'}"
+                                  th:classappend="${item.localStatus == 'decided' ? 'badge-arms-active' : 'badge-arms-pending'}"
                                   th:text="${item.localStatus}">pending</span>
                         </td>
                         <td>

@@ -28,7 +28,7 @@
     <div th:each="entry : ${groupedByCampaign}" class="mb-4">
         <div class="arms-card">
             <div class="arms-card-header d-flex justify-content-between align-items-center">
-                <h5 class="mb-0" th:text="${entry.value[0].campaignRun.campaign.name}">Campaign Name</h5>
+                <h5 class="mb-0" th:text="${entry.value[0].campaign.name}">Campaign Name</h5>
                 <span class="badge-arms badge-arms-pending" th:text="${entry.value.size()} + ' items'">0 items</span>
             </div>
             <div class="table-responsive">

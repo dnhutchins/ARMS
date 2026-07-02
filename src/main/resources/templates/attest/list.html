@@ -47,7 +47,7 @@
                         </td>
                         <td th:if="${item.dueDate == null}" class="text-muted">—</td>
                         <td>
-                            <a th:href="@{/campaigns/attest/{id}(id=${item.id})}"
+                            <a th:href="@{/attest/{id}(id=${item.id})}"
                                class="btn-arms btn-arms-outline btn-sm">
                                 <i class="bi bi-eye"></i> Review
                             </a>
@@ -67,7 +67,7 @@
                 <li th:each="i : ${#numbers.sequence(0, items.totalPages - 1)}">
                     <span th:if="${i == items.number}" th:text="${i + 1}">1</span>
                     <a th:if="${i != items.number}"
-                       th:href="@{/campaigns/attest(page=${i}, size=${items.size})}"
+                       th:href="@{/attest(page=${i}, size=${items.size})}"
                        th:text="${i + 1}">1</a>
                 </li>
             </ul>

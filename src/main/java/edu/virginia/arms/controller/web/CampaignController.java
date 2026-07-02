@@ -25,12 +25,12 @@ import edu.virginia.arms.repository.DecisionRepository;
 import edu.virginia.arms.repository.ScopeItemRepository;
 import edu.virginia.arms.service.CampaignService;
 import edu.virginia.arms.service.ConnectorService;
-import edu.virginia.arms.repository.CampaignRunRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.http.MediaType;
@@ -143,13 +143,25 @@ public class CampaignController {
      * GET /campaigns/{id}
      */
     @GetMapping("/{id}")
-    public String campaignDetail(@PathVariable UUID id, Model model) {
+    public String campaignDetail(@PathVariable UUID id,
+                                 @PageableDefault(size = 10) Pageable pageable,
+                                 Model model) {
         Campaign campaign = campaignRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Campaign", id.toString()));
+
+        Page<ScopeItem> scopeItems = scopeItemRepository.findByCampaignId(id, pageable);
+        long pendingCount = scopeItemRepository.findByCampaignIdAndStatus(id, "pending", Pageable.unpaged()).getTotalElements();
+        long decidedCount = scopeItemRepository.findByCampaignIdAndStatus(id, "decided", Pageable.unpaged()).getTotalElements();
+        List<ScopeItem> pendingItems = scopeItemRepository.findByCampaignIdAndStatus(id, "pending", Pageable.unpaged()).getContent();
 
         model.addAttribute("campaign", campaign);
         model.addAttribute("recentRuns", campaignRunRepository.findByCampaignId(id, Pageable.unpaged()).getContent());
         model.addAttribute("confirmedItemCount", scopeItemRepository.countByCampaignId(id));
+        model.addAttribute("pendingItemCount", pendingCount);
+        model.addAttribute("decidedItemCount", decidedCount);
+        model.addAttribute("scopeItems", scopeItems);
+        model.addAttribute("pendingCount", pendingCount);
+        model.addAttribute("decidedCount", decidedCount);
         model.addAttribute("campaignTypes", List.of("single", "recurring"));
         model.addAttribute("pageTitle", campaign.getName());
         return "campaign-detail";
@@ -274,7 +286,11 @@ public class CampaignController {
         CampaignRun run = campaignRunRepository.findById(runId)
                 .orElseThrow(() -> new ResourceNotFoundException("CampaignRun", runId.toString()));
 
-        Page<ScopeItem> items = scopeItemRepository.findByCampaignRunId(runId, pageable);
+        // Scope items are at the campaign level, not the run level
+        Page<ScopeItem> items = scopeItemRepository.findByCampaignId(campaignId, pageable);
+        long pendingCount = scopeItemRepository.findByCampaignIdAndStatus(campaignId, "pending", Pageable.unpaged()).getTotalElements();
+        long decidedCount = scopeItemRepository.findByCampaignIdAndStatus(campaignId, "decided", Pageable.unpaged()).getTotalElements();
+        List<ScopeItem> pendingItems = scopeItemRepository.findByCampaignIdAndStatus(campaignId, "pending", Pageable.unpaged()).getContent();
 
         model.addAttribute("campaignId", campaignId);
         model.addAttribute("runId", runId);
@@ -285,6 +301,8 @@ public class CampaignController {
         model.addAttribute("totalPages", items.getTotalPages());
         model.addAttribute("page", items.getNumber());
         model.addAttribute("pageSize", items.getSize());
+        model.addAttribute("pendingCount", pendingCount);
+        model.addAttribute("decidedCount", decidedCount);
         model.addAttribute("pageTitle", "Run #" + run.getName());
         return "run-detail";
     }
@@ -298,7 +316,10 @@ public class CampaignController {
         var item = scopeItemRepository.findByIdAndDeletedAtIsNull(id)
                 .orElseThrow(() -> new ResourceNotFoundException("ScopeItem", id.toString()));
 
+        List<Decision> decisions = decisionRepository.findByScopeItemId(id);
+
         model.addAttribute("scopeItem", item);
+        model.addAttribute("decisions", decisions);
         model.addAttribute("pageTitle", "Scope Item: " + item.getSubjectLabel());
         return "scope-item-detail";
     }
@@ -412,16 +433,25 @@ public class CampaignController {
      */
     @PostMapping("/scope-items/{id}/record-decision")
     public String recordDecision(@PathVariable UUID id,
-                                  @Valid @ModelAttribute("decisionForm") DecisionRequest request,
+                                  @ModelAttribute("decisionForm") DecisionRequest request,
+                                  Authentication principal,
                                   RedirectAttributes redirectAttributes) {
+        // certifierId is set server-side from the authenticated principal, so we do
+        // not use @Valid here (which would fail on the server-set fields). Validate
+        // only the fields the form actually submits.
+        if (request.getDecision() == null || request.getDecision().isBlank()) {
+            redirectAttributes.addFlashAttribute("error", "Validation failed: Decision is required");
+            return "redirect:/campaigns/scope-items/" + id;
+        }
         try {
             request.setScopeItemId(id);
+            request.setCertifierId(principal.getName());
             DecisionResponse result = campaignService.recordDecision(id, request);
             redirectAttributes.addFlashAttribute("message", "Decision recorded: " + result.getDecision());
-            return "redirect:/scope-items/" + id;
+            return "redirect:/campaigns/scope-items/" + id;
         } catch (Exception e) {
-            redirectAttributes.addFlashAttribute("error", e.getMessage());
-            return "redirect:/scope-items/" + id + "/decision-form";
+            redirectAttributes.addFlashAttribute("error", "Failed to record decision: " + e.getMessage());
+            return "redirect:/campaigns/scope-items/" + id;
         }
     }
 
@@ -431,21 +461,27 @@ public class CampaignController {
      */
     @GetMapping("/attest/bulk")
     @PreAuthorize("hasRole('ADMIN') or hasRole('CERTIFIER')")
-    public String bulkAttest(@RequestParam UUID runId,
+    public String bulkAttest(@RequestParam UUID campaignId,
                               @RequestParam(required = false) String statusFilter,
                               @PageableDefault(size = 25) Pageable pageable,
                               Model model) {
-        CampaignRun run = campaignRunRepository.findById(runId)
-                .orElseThrow(() -> new ResourceNotFoundException("CampaignRun", runId.toString()));
+        // Scope items are at the campaign level, not the run level
+        Campaign campaign = campaignRepository.findById(campaignId)
+                .orElseThrow(() -> new ResourceNotFoundException("Campaign", campaignId.toString()));
 
         Page<ScopeItem> items;
         if ("decided".equals(statusFilter)) {
-            items = scopeItemRepository.findByCampaignRunIdAndStatus(runId, "decided", pageable);
+            items = scopeItemRepository.findByCampaignIdAndStatus(campaignId, "decided", pageable);
         } else {
-            items = scopeItemRepository.findByCampaignRunIdAndStatus(runId, "pending", pageable);
+            items = scopeItemRepository.findByCampaignIdAndStatus(campaignId, "pending", pageable);
         }
 
-        model.addAttribute("runId", runId);
+        // Find the active run for this campaign (if any)
+        List<CampaignRun> activeRuns = campaignRunRepository.findByCampaignIdAndState(campaignId, "active");
+        CampaignRun run = activeRuns.isEmpty() ? null : activeRuns.get(0);
+
+        model.addAttribute("campaignId", campaignId);
+        model.addAttribute("campaign", campaign);
         model.addAttribute("run", run);
         model.addAttribute("items", items);
         model.addAttribute("totalPages", items.getTotalPages());
@@ -453,7 +489,7 @@ public class CampaignController {
         model.addAttribute("pageSize", items.getSize());
         model.addAttribute("statusFilter", statusFilter);
         model.addAttribute("decisionOptions", List.of("approve", "revoke", "remove", "defer", "abstain"));
-        model.addAttribute("pageTitle", "Bulk Attestation: Run #" + run.getName());
+        model.addAttribute("pageTitle", "Bulk Attestation: " + campaign.getName());
         return "attest/bulk";
     }
 
@@ -463,7 +499,7 @@ public class CampaignController {
      */
     @PostMapping("/attest/bulk")
     @PreAuthorize("hasRole('ADMIN') or hasRole('CERTIFIER')")
-    public String bulkAttestSubmit(@RequestParam UUID runId,
+    public String bulkAttestSubmit(@RequestParam UUID campaignId,
                                     @RequestParam List<String> scopeItemIds,
                                     @RequestParam String decision,
                                     @RequestParam(required = false) String comment,
@@ -472,12 +508,12 @@ public class CampaignController {
             List<UUID> ids = scopeItemIds.stream()
                     .map(UUID::fromString)
                     .toList();
-            campaignService.bulkAttest(runId, ids, decision, comment);
+            campaignService.bulkAttest(campaignId, ids, decision, comment);
             redirectAttributes.addFlashAttribute("message", "Bulk attestation complete for " + ids.size() + " items.");
         } catch (Exception e) {
             redirectAttributes.addFlashAttribute("error", e.getMessage());
         }
-        return "redirect:/attest/bulk?runId=" + runId;
+        return "redirect:/attest/bulk?campaignId=" + campaignId;
     }
 
     /**

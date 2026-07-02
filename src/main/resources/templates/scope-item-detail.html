@@ -65,7 +65,7 @@
                     <tr th:each="d : ${decisions}">
                         <td>
                             <span class="badge-arms"
-                                  th:classappend="${d.decision.equals('APPROVE')} ? 'badge-arms-active' : 'badge-arms-pending'"
+                                  th:classappend="${d.decision == 'APPROVE'} ? 'badge-arms-active' : 'badge-arms-pending'"
                                   th:text="${d.decision}">APPROVE</span>
                         </td>
                         <td th:text="${d.comment ?: '—'}">-</td>

@@ -45,7 +45,9 @@ public class ScopeItemController {
             @RequestParam(required = false) String subjectType,
             @RequestParam(required = false) String status,
             @PageableDefault(size = 100) Pageable pageable) {
-        return scopeItemService.listScopeItems(runId, subjectType, status, pageable);
+        // Scope items are at the campaign level — resolve run to its campaign
+        CampaignRun run = campaignService.getRun(runId);
+        return scopeItemService.listScopeItems(run.getCampaign().getId(), subjectType, status, pageable);
     }
 
     @Operation(summary = "Get a single scope item")
@@ -85,7 +87,9 @@ public class ScopeItemController {
     public Page<Decision> getDecisionsForRun(
             @PathVariable UUID runId,
             @PageableDefault(size = 100) Pageable pageable) {
-        return scopeItemService.getDecisionsForRun(runId, pageable);
+        // Scope items are at the campaign level — resolve run to its campaign
+        CampaignRun run = campaignService.getRun(runId);
+        return scopeItemService.getDecisionsForRun(run.getCampaign().getId(), pageable);
     }
 
     @Operation(summary = "Get run report")

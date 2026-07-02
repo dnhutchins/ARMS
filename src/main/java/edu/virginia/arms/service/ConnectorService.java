@@ -3,11 +3,15 @@ package edu.virginia.arms.service;
 import edu.virginia.arms.entity.Campaign;
 import edu.virginia.arms.entity.CampaignRun;
 import edu.virginia.arms.entity.Connector;
+import edu.virginia.arms.entity.Decision;
+import edu.virginia.arms.entity.RemediationDispatch;
 import edu.virginia.arms.entity.SarmSourceConnector;
 import edu.virginia.arms.entity.ScopeItem;
+import edu.virginia.arms.dto.response.SarmDecision;
 import edu.virginia.arms.repository.CampaignRepository;
 import edu.virginia.arms.repository.CampaignRunRepository;
 import edu.virginia.arms.repository.ConnectorRepository;
+import edu.virginia.arms.repository.RemediationDispatchRepository;
 import edu.virginia.arms.repository.SarmSourceConnectorRepository;
 import edu.virginia.arms.repository.ScopeItemRepository;
 import edu.virginia.arms.exception.ResourceNotFoundException;
@@ -59,6 +63,7 @@ public class ConnectorService {
     private final ScopeItemRepository scopeItemRepository;
     private final CampaignRunRepository campaignRunRepository;
     private final CampaignRepository campaignRepository;
+    private final RemediationDispatchRepository remediationDispatchRepository;
 
     @Transactional
     public SarmSourceConnector createSarmSourceConnector(SarmSourceConnector connector) {
@@ -472,138 +477,8 @@ public class ConnectorService {
     }
 
     /**
-     * Discard (soft-delete) all scope items retrieved for a campaign.
-     *
-     * @param campaignId the campaign whose items should be discarded
-     */
-    @Transactional
-    public void discardScopeItems(UUID campaignId) {
-        List<ScopeItem> items = scopeItemRepository.findByCampaignId(campaignId);
-        items.forEach(ScopeItem::softDelete);
-        scopeItemRepository.saveAll(items);
-        log.info("Discarded {} scope items for campaign {}", items.size(), campaignId);
-    }
-
-    /**
-     * Idempotently discover scope items from a SARM source system and persist them.
-     * Upserts by source ID, soft-deletes items no longer present at the source.
-     *
-     * @param connectorId    the connector to query
-     * @param campaignRunId  the campaign run to associate items with
-     * @return count of discovered items
-     */
-    @Transactional
-    public int discoverScopeItems(UUID connectorId, UUID campaignRunId) {
-        SarmSourceConnector connector = getSarmSourceConnector(connectorId);
-        CampaignRun campaignRun = campaignRunRepository.findById(campaignRunId)
-                .orElseThrow(() -> new IllegalArgumentException("CampaignRun not found: " + campaignRunId));
-        Campaign campaign = campaignRun.getCampaign();
-
-        try {
-            List<SarmScopeItem> sarmItems = sarmClient.fetchScopeItems(
-                    connector.getBaseUrl(), connector.getBearerToken());
-
-            // Build a set of source IDs from this fetch
-            Set<String> sourceIds = new HashSet<>();
-            for (SarmScopeItem item : sarmItems) {
-                sourceIds.add(item.getId());
-            }
-
-            // Find existing items for this campaign run (including soft-deleted for reference)
-            List<ScopeItem> existingItems = scopeItemRepository.findByCampaignRunId(
-                    campaignRunId, org.springframework.data.domain.PageRequest.of(0, Integer.MAX_VALUE)).getContent();
-            Map<String, ScopeItem> existingBySourceId = new HashMap<>();
-            for (ScopeItem existing : existingItems) {
-                if (existing.getSourceId() != null && existing.getDeletedAt() == null) {
-                    existingBySourceId.put(existing.getSourceId(), existing);
-                }
-            }
-
-            // Upsert: update existing or insert new
-            int added = 0, updated = 0;
-            for (SarmScopeItem sarmItem : sarmItems) {
-                ScopeItem existing = existingBySourceId.get(sarmItem.getId());
-                if (existing != null) {
-                    // Update existing item — preserve decision history
-                    updateScopeItemFromSarmRun(existing, sarmItem, campaign, campaignRun);
-                    scopeItemRepository.save(existing);
-                    updated++;
-                } else {
-                    // Insert new item
-                    ScopeItem scopeItem = mapSarmItemToScopeItem(sarmItem, campaign, campaignRun);
-                    scopeItemRepository.save(scopeItem);
-                    added++;
-                }
-            }
-
-            // Soft-delete items no longer present at the source
-            int removed = 0;
-            for (ScopeItem existing : existingItems) {
-                if (existing.getDeletedAt() == null
-                        && existing.getSourceId() != null
-                        && !sourceIds.contains(existing.getSourceId())) {
-                    existing.softDelete();
-                    scopeItemRepository.save(existing);
-                    removed++;
-                }
-            }
-
-            connector.setLastSyncStatus("synced:" + added + "new," + updated + "updated," + removed + "removed");
-            connector.setLastSyncAt(Instant.now());
-            sarmSourceRepository.save(connector);
-
-            log.info("Synced {} scope items from connector {} for campaign run {}: {} added, {} updated, {} removed",
-                    sarmItems.size(), connector.getName(), campaignRunId, added, updated, removed);
-            return added + updated;
-        } catch (Exception e) {
-            connector.setLastSyncStatus("sync_failed: " + e.getMessage());
-            connector.setLastSyncAt(Instant.now());
-            sarmSourceRepository.save(connector);
-            log.error("Scope discovery failed for connector {}: {}", connector.getName(), e.getMessage());
-            throw new RuntimeException("Scope discovery failed: " + e.getMessage(), e);
-        }
-    }
-
-    /**
-     * Update an existing ScopeItem (with campaignRun) with fresh data from a SARM source item.
-     * Preserves decision status and decision entity reference.
-     */
-    private void updateScopeItemFromSarmRun(ScopeItem existing, SarmScopeItem sarmItem,
-                                            Campaign campaign, CampaignRun campaignRun) {
-        Map<String, Object> contextData = new HashMap<>();
-        if (sarmItem.getContextData() != null) {
-            contextData.putAll(sarmItem.getContextData());
-        }
-
-        existing.setCampaign(campaign);
-        existing.setCampaignRun(campaignRun);
-        existing.setSubjectType("user_access");
-        existing.setSubjectId(sarmItem.getSubjectId());
-        existing.setSubjectLabel(sarmItem.getSubjectLabel());
-        existing.setResourceId(sarmItem.getResourceId());
-        existing.setResourceLabel(sarmItem.getResourceLabel());
-        existing.setCertifierHint(sarmItem.getCertifierHint());
-        existing.setAssignedCertifierId(sarmItem.getCertifierHint());
-        existing.setContextData(contextData);
-        existing.setDecisionOptions(sarmItem.getDecisionOptions() != null
-                ? sarmItem.getDecisionOptions().stream()
-                    .map(SarmScopeItem.SarmDecisionOption::getValue)
-                    .toList()
-                : List.of("approve", "revoke", "remove", "defer", "abstain"));
-        existing.setDueDate(java.time.Instant.now().plusSeconds(
-                campaignRun.getReminderIntervalDays() * 86400L));
-        // Preserve status and decision — only reset to pending if it was undecided
-        if (existing.isDecided()) {
-            // Keep decided status and decision entity
-        } else {
-            existing.setStatus("pending");
-            existing.setReminderCount(0);
-        }
-    }
-
-    /**
      * Map a SARM wire-format scope item to a local ScopeItem entity.
-     * Associates with campaign only (no run yet).
+     * Associates with campaign only (scope items are at the campaign level).
      */
     private ScopeItem mapSarmItemToScopeItem(SarmScopeItem sarmItem, Campaign campaign) {
         Map<String, Object> contextData = new HashMap<>();
@@ -633,45 +508,16 @@ public class ConnectorService {
     }
 
     /**
-     * Map a SARM wire-format scope item to a local ScopeItem entity.
-     * Associates with both campaign and campaign run.
+     * Discard (soft-delete) all scope items retrieved for a campaign.
+     *
+     * @param campaignId the campaign whose items should be discarded
      */
-    private ScopeItem mapSarmItemToScopeItem(SarmScopeItem sarmItem, Campaign campaign, CampaignRun campaignRun) {
-        Map<String, Object> contextData = new HashMap<>();
-        if (sarmItem.getContextData() != null) {
-            contextData.putAll(sarmItem.getContextData());
-        }
-
-        return ScopeItem.builder()
-                .campaign(campaign)
-                .campaignRun(campaignRun)
-                .sourceId(sarmItem.getId())
-                .subjectType("user_access")
-                .subjectId(sarmItem.getSubjectId())
-                .subjectLabel(sarmItem.getSubjectLabel())
-                .resourceId(sarmItem.getResourceId())
-                .resourceLabel(sarmItem.getResourceLabel())
-                .certifierHint(sarmItem.getCertifierHint())
-                .assignedCertifierId(sarmItem.getCertifierHint())
-                .contextData(contextData)
-                .decisionOptions(sarmItem.getDecisionOptions() != null
-                        ? sarmItem.getDecisionOptions().stream()
-                            .map(SarmScopeItem.SarmDecisionOption::getValue)
-                            .toList()
-                        : List.of("approve", "revoke", "remove", "defer", "abstain"))
-                .dueDate(java.time.Instant.now().plusSeconds(
-                        campaignRun.getReminderIntervalDays() * 86400L))
-                .status("pending")
-                .build();
-    }
-
-    /**
-     * Get discovered scope items for a campaign run (for display in the UI).
-     */
-    @Transactional(readOnly = true)
-    public List<ScopeItem> getDiscoveredScopeItems(UUID campaignRunId) {
-        return scopeItemRepository.findByCampaignRunId(campaignRunId,
-                org.springframework.data.domain.PageRequest.of(0, Integer.MAX_VALUE)).getContent();
+    @Transactional
+    public void discardScopeItems(UUID campaignId) {
+        List<ScopeItem> items = scopeItemRepository.findByCampaignId(campaignId);
+        items.forEach(ScopeItem::softDelete);
+        scopeItemRepository.saveAll(items);
+        log.info("Discarded {} scope items for campaign {}", items.size(), campaignId);
     }
 
     // ==================== Campaign-Centric Scope Item Retrieval ====================
@@ -718,15 +564,121 @@ public class ConnectorService {
                 scopeItemRepository.save(existing.get());
                 updated++;
             } else {
-                ScopeItem scopeItem = mapSarmItemToScopeItem(sarmItem, campaign);
-                scopeItemRepository.save(scopeItem);
-                added++;
+                // A previously soft-deleted item may still hold this source_id. Resurrect
+                // it instead of inserting a duplicate, which would violate the unique index.
+                Optional<ScopeItem> deleted = scopeItemRepository.findBySourceId(sarmItem.getId());
+                if (deleted.isPresent()) {
+                    ScopeItem item = deleted.get();
+                    item.setDeletedAt(null);
+                    updateScopeItemFromSarm(item, sarmItem, campaign);
+                    scopeItemRepository.save(item);
+                    updated++;
+                } else {
+                    ScopeItem scopeItem = mapSarmItemToScopeItem(sarmItem, campaign);
+                    scopeItemRepository.save(scopeItem);
+                    added++;
+                }
             }
         }
 
         log.info("Confirmed {} scope items for campaign {}: {} added, {} updated",
                 sarmItems.size(), campaignId, added, updated);
         return added + updated;
+    }
+
+    // ==================== Decision Notification (§5) ====================
+
+    /**
+     * Notify the campaign's SARM source system of a recorded {@link Decision} (§5).
+     *
+     * <p>This is best-effort and fail-soft: the decision has already been persisted
+     * locally, so a transport failure here MUST NOT roll back the decision. The
+     * outcome is recorded as a {@link RemediationDispatch} so the single-pane-of-glass
+     * report shows what was sent to the source system and how it responded.</p>
+     *
+     * <p>The wire {@link SarmDecision} carries NO campaign reference (§1.4, §3.4).
+     * The Decision {@code id} is reused as the idempotency key on retries (§5.4),
+     * and {@code scopeItemId} is the opaque SOURCE id, not the AE's internal UUID.</p>
+     *
+     * @param item     the local scope item the decision was made on
+     * @param decision the persisted decision to notify the source of
+     */
+    public void dispatchDecision(ScopeItem item, Decision decision) {
+        Campaign campaign = item.getCampaign();
+        if (campaign == null) {
+            return;
+        }
+        SarmSourceConnector connector = campaign.getSarmSourceConnector();
+        if (connector == null) {
+            log.debug("Campaign {} has no SARM source connector; skipping decision notification for item {}",
+                    campaign.getId(), item.getId());
+            return;
+        }
+        if (item.getSourceId() == null || item.getSourceId().isBlank()) {
+            log.debug("Scope item {} has no source id; skipping decision notification", item.getId());
+            return;
+        }
+
+        // Idempotency key (§5.4): stable across retries. Prefer the Decision id, fall
+        // back to the stored idempotency key.
+        String decisionId = decision.getId() != null
+                ? decision.getId().toString()
+                : decision.getIdempotencyKey();
+
+        SarmDecision wire = SarmDecision.builder()
+                .schemas(List.of(SarmDecision.SCHEMA))
+                .id(decisionId)
+                .scopeItemId(item.getSourceId())
+                .decision(decision.getDecision())
+                .certifierId(decision.getCertifierId())
+                .decidedAt(decision.getDecidedAt() != null ? decision.getDecidedAt().toString() : Instant.now().toString())
+                .channel(decision.getChannel())
+                .comment(decision.getComment())
+                .delegatedFrom(decision.getDelegatedFrom())
+                .build();
+
+        RemediationDispatch dispatch = RemediationDispatch.builder()
+                .scopeItemId(item.getId())
+                .campaignId(campaign.getId())
+                .triggeringDecision(decision.getDecision())
+                .target(connector.getBaseUrl())
+                .action("sarm.decision")
+                .status("pending")
+                .build();
+
+        try {
+            SarmClient.DecisionAck ack = sarmClient.sendDecision(
+                    connector.getBaseUrl(), wire, connector.getBearerToken());
+
+            Map<String, Object> response = new HashMap<>();
+            response.put("httpStatus", ack.status());
+
+            if (ack.recorded() || ack.replayed()) {
+                // 201 recorded / 200 idempotent replay — source acted synchronously.
+                dispatch.confirm(response);
+            } else if (ack.async()) {
+                // 202 accepted — source will act asynchronously; await remediation.confirmed event (§5.4).
+                dispatch.dispatch();
+                dispatch.setResponseData(response);
+            } else if (ack.conflict()) {
+                // 409 — terminal until the request changes; do NOT blindly retry (§5.4).
+                dispatch.fail("conflict (409): source system rejected the decision");
+                dispatch.setResponseData(response);
+            } else {
+                // 400 undeclared value (§5.5) or other non-2xx.
+                dispatch.fail("source system returned HTTP " + ack.status());
+                dispatch.setResponseData(response);
+            }
+            log.info("Dispatched decision {} for item {} to {} -> HTTP {}",
+                    decisionId, item.getId(), connector.getBaseUrl(), ack.status());
+        } catch (Exception e) {
+            // Fail-soft: transport/infrastructure failure. The local decision stands.
+            dispatch.fail(e.getMessage());
+            log.error("Decision notification to {} failed for item {}: {}",
+                    connector.getBaseUrl(), item.getId(), e.getMessage());
+        }
+
+        remediationDispatchRepository.save(dispatch);
     }
 
     // ==================== Scope Item Delta ====================
@@ -1278,6 +1230,7 @@ public class ConnectorService {
     }
 
     private ConnectorResponse toResponseSarm(SarmSourceConnector c) {
+        String authMethod = normalizeAuthMethod(c.getAuthMethod());
         return ConnectorResponse.builder()
                 .id(c.getId())
                 .name(c.getName())
@@ -1286,10 +1239,23 @@ public class ConnectorService {
                 .displayType("SARM Source")
                 .status(c.getStatus().name())
                 .detailField1(c.getBaseUrl())
-                .detailField2(c.getAuthMethod())
+                .detailField2(authMethod)
+                .authMethod(authMethod)
                 .active(c.isActive())
                 .createdAt(c.getCreatedAt())
                 .build();
+    }
+
+    private String normalizeAuthMethod(String raw) {
+        if (raw == null) return "BEARER_TOKEN";
+        String upper = raw.toUpperCase();
+        return switch (upper) {
+            case "BEARER", "BEARER_TOKEN" -> "BEARER_TOKEN";
+            case "OAUTH2", "OAUTH_2", "OAUTH_2.0" -> "OAUTH2";
+            case "API_KEY", "APIKEY" -> "API_KEY";
+            case "BASIC", "BASIC_AUTH" -> "BASIC_AUTH";
+            default -> "BEARER_TOKEN";
+        };
     }
 
     private ConnectorResponse toResponseEmail(EmailConnector c) {
@@ -1306,6 +1272,7 @@ public class ConnectorService {
                 .status(c.getStatus().name())
                 .detailField1(detail1)
                 .detailField2(c.getFromAddress())
+                .authMethod("N/A")
                 .active(c.isActive())
                 .createdAt(c.getCreatedAt())
                 .build();
@@ -1321,6 +1288,7 @@ public class ConnectorService {
                 .status(c.getStatus().name())
                 .detailField1(c.getConnectionUrl())
                 .detailField2(c.getUserIdAttribute())
+                .authMethod("N/A")
                 .active(c.isActive())
                 .createdAt(c.getCreatedAt())
                 .build();
@@ -1340,6 +1308,7 @@ public class ConnectorService {
                 .status(c.getStatus().name())
                 .detailField1(detail1)
                 .detailField2(c.getProviderName())
+                .authMethod("N/A")
                 .active(c.isActive())
                 .createdAt(c.getCreatedAt())
                 .build();

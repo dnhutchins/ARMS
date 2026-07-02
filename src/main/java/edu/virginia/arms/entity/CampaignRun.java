@@ -146,16 +146,12 @@ public class CampaignRun extends BaseEntity {
     private Integer totalItems = 0;
 
     /**
-     * Number of items decided so far.
+     * Number of items decided so far in this run.
+     * Incremented as decisions are recorded on the campaign's scope items.
      */
     @Column(name = "decided_items")
     @Builder.Default
     private Integer decidedItems = 0;
-
-    @OneToMany(mappedBy = "campaignRun", cascade = CascadeType.ALL, orphanRemoval = true)
-    @OrderBy("created_at ASC")
-    @Builder.Default
-    private List<ScopeItem> scopeItems = new ArrayList<>();
 
     public void start() {
         this.state = "active";
@@ -181,7 +177,6 @@ public class CampaignRun extends BaseEntity {
 
     @PrePersist
     public void prePersist() {
-        if (scopeItems == null) scopeItems = new ArrayList<>();
         if (decidedItems == null) decidedItems = 0;
         if (totalItems == null) totalItems = 0;
         if (certifierStrategy == null) certifierStrategy = CertifierStrategy.OWNER;

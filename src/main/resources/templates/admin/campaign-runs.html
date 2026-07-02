@@ -38,7 +38,7 @@
                         <th>Ended</th>
                         <th class="text-center">Items</th>
                         <th class="text-center">Decided</th>
-                        <th style="width:100px;">Actions</th>
+                        <th style="width:220px;">Actions</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -46,7 +46,7 @@
                         <td><span class="badge-arms badge-arms-info" th:text="'#' + run.runNumber">#1</span></td>
                         <td>
                             <span class="badge-arms"
-                                  th:classappend="${run.state.equals('active')} ? 'badge-arms-active' : (run.state.equals('pending') ? 'badge-arms-pending' : 'badge-arms-info')"
+                                  th:classappend="${run.state == 'active'} ? 'badge-arms-active' : (${run.state == 'pending'} ? 'badge-arms-pending' : 'badge-arms-info')"
                                   th:text="${run.state}">pending</span>
                         </td>
                         <td th:text="${run.certifierStrategy}">OWNER</td>
@@ -57,20 +57,22 @@
                         <td class="text-center" th:text="${run.totalItems}">0</td>
                         <td class="text-center" th:text="${run.decidedItems}">0</td>
                         <td>
-                            <a class="btn-arms btn-arms-outline btn-sm"
-                               th:href="@{/campaigns/runs/{id}(id=${run.id})}">
-                                <i class="bi bi-eye"></i> View
-                            </a>
-                            <a class="btn-arms btn-arms-outline btn-sm"
-                               th:href="@{/admin/runs/{id}/report(id=${run.id})}">
-                                <i class="bi bi-file-earmark-text"></i> Report
-                            </a>
-                            <span th:if="${run.state.equals('pending')}">
-                                <a class="btn-arms btn-arms-orange btn-sm"
-                                   th:href="@{/campaigns/{id}/runs/{runId}/start(id=${campaign.id}, runId=${run.id})}">
-                                    <i class="bi bi-play-circle"></i> Start
+                            <div class="d-flex gap-2 flex-nowrap">
+                                <a class="btn-arms btn-arms-outline btn-sm"
+                                   th:href="@{/campaigns/{id}/runs/{runId}(id=${campaign.id}, runId=${run.id})}">
+                                    <i class="bi bi-eye"></i> View
                                 </a>
-                            </span>
+                                <a class="btn-arms btn-arms-outline btn-sm"
+                                   th:href="@{/admin/runs/{id}/report(id=${run.id})}">
+                                    <i class="bi bi-file-earmark-text"></i> Report
+                                </a>
+                                <span th:if="${run.state.equals('pending')}">
+                                    <a class="btn-arms btn-arms-orange btn-sm"
+                                       th:href="@{/campaigns/{id}/runs/{runId}/start(id=${campaign.id}, runId=${run.id})}">
+                                        <i class="bi bi-play-circle"></i> Start
+                                    </a>
+                                </span>
+                            </div>
                         </td>
                     </tr>
                 </tbody>

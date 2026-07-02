@@ -86,16 +86,74 @@
     <div class="arms-card">
         <div class="arms-card-header">
             <h2 class="arms-card-title"><i class="bi bi-box-seam"></i> Scope Items</h2>
-            <a class="btn-arms btn-arms-outline" th:href="@{/campaigns/{id}/manage-items(id=${campaign.id})}">
-                <i class="bi bi-box-seam"></i> Manage Items In Scope
-            </a>
-        </div>
-        <div class="arms-card-body">
-            <div class="arms-dl">
-                <dt>Confirmed Items</dt>
-                <dd th:text="${confirmedItemCount != null ? confirmedItemCount : 0}">0</dd>
+            <div class="d-flex gap-2">
+                <span class="text-muted small">${pendingCount} pending · ${decidedCount} decided</span>
+                <a class="btn-arms btn-arms-outline btn-sm" th:href="@{/campaigns/{id}/manage-items(id=${campaign.id})}">
+                    <i class="bi bi-box-seam"></i> Manage Items In Scope
+                </a>
             </div>
         </div>
+        <div class="table-responsive" th:if="${scopeItems != null and !scopeItems.isEmpty()}">
+            <table class="arms-table">
+                <thead>
+                    <tr>
+                        <th>Subject</th>
+                        <th>Type</th>
+                        <th>Certifier</th>
+                        <th>Decision</th>
+                        <th>Due Date</th>
+                        <th style="width:160px;">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr th:each="item : ${scopeItems}">
+                        <td th:text="${item.subjectLabel}">Subject</td>
+                        <td><span class="badge-arms badge-arms-info" th:text="${item.subjectType}">TYPE</span></td>
+                        <td th:text="${item.assignedCertifierId}">-</td>
+                        <td>
+                            <span th:if="${item.decision != null}"
+                                  th:classappend="${item.decision.decision == 'APPROVE'} ? 'badge-arms-active' : 'badge-arms-pending'"
+                                  th:class="badge-arms"
+                                  th:text="${item.decision.decision}">-</span>
+                            <span th:unless="${item.decision != null}" class="text-muted">Pending</span>
+                        </td>
+                        <td th:text="${item.dueDate != null ? #temporals.format(item.dueDate, 'MMM dd, yyyy') : '-'}">-</td>
+                        <td>
+                            <div class="d-flex gap-1">
+                                <a class="btn-arms btn-arms-outline btn-sm"
+                                   th:href="@{/campaigns/scope-items/{id}(id=${item.id})}">
+                                    <i class="bi bi-eye"></i> View
+                                </a>
+                                <a class="btn-arms btn-arms-orange btn-sm"
+                                   th:href="@{/campaigns/scope-items/{id}/decision-form(id=${item.id})}">
+                                    <i class="bi bi-pen"></i> Decide
+                                </a>
+                            </div>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+        <div th:if="${scopeItems == null or scopeItems.isEmpty()}" class="arms-card-body">
+            <div class="empty-state">
+                <i class="bi bi-inbox"></i>
+                <p>No scope items yet. <a th:href="@{/campaigns/{id}/manage-items(id=${campaign.id})}">Manage Items In Scope</a> to get started.</p>
+            </div>
+        </div>
+        <!-- Pagination -->
+        <nav th:if="${scopeItems != null and scopeItems.totalPages > 1}">
+            <ul class="arms-pagination">
+                <li th:each="i : ${#numbers.sequence(0, scopeItems.totalPages - 1)}">
+                    <span th:if="${i == scopeItems.number}" th:text="${i + 1}">1</span>
+                    <a th:if="${i != scopeItems.number}"
+                       th:href="@{/campaigns/{id}(id=${campaign.id}, page=${i})}"
+                       th:text="${i + 1}">1</a>
+                </li>
+            </ul>
+            <p class="text-muted text-center" style="font-size:0.8125rem;">
+                Page <span th:text="${scopeItems.number + 1}">1</span> of <span th:text="${scopeItems.totalPages}">1</span>
+            </p>
+        </nav>
     </div>
 
     <!-- Connectors -->
@@ -138,12 +196,12 @@
                         <td><span class="badge-arms badge-arms-info" th:text="'#' + run.runNumber">#1</span></td>
                         <td>
                             <span class="badge-arms"
-                                  th:classappend="${run.state.equals('active') ? 'badge-arms-active' : (run.state.equals('pending') ? 'badge-arms-pending' : 'badge-arms-info')}"
+                                  th:classappend="${run.state == 'active' ? 'badge-arms-active' : (run.state == 'pending' ? 'badge-arms-pending' : 'badge-arms-info')}"
                                   th:text="${run.state}">pending</span>
                         </td>
-                        <td class="text-center" th:text="${run.totalItems}">0</td>
-                        <td class="text-center" th:text="${run.decidedItems}">0</td>
-                        <td class="text-center" th:text="${run.pendingItems}">0</td>
+                        <td class="text-center" th:text="${run.totalItems != null ? run.totalItems : confirmedItemCount}">0</td>
+                        <td class="text-center" th:text="${run.decidedItems != null ? run.decidedItems : decidedItemCount}">0</td>
+                        <td class="text-center" th:text="${run.pendingItems != null ? run.pendingItems : pendingItemCount}">0</td>
                         <td th:text="${run.startedAt != null ? #temporals.format(run.startedAt, 'MMM dd, yyyy') : '-'}">-</td>
                         <td>
                             <a class="btn-arms btn-arms-outline btn-sm"

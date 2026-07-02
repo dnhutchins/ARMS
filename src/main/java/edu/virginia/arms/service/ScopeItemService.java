@@ -31,8 +31,9 @@ public class ScopeItemService {
     }
 
     @Transactional(readOnly = true)
-    public Page<ScopeItem> listScopeItems(UUID runId, String subjectType, String status, Pageable pageable) {
-        Page<ScopeItem> items = scopeItemRepository.findByCampaignRunId(runId, pageable);
+    public Page<ScopeItem> listScopeItems(UUID campaignId, String subjectType, String status, Pageable pageable) {
+        // Scope items are at the campaign level, not the run level
+        Page<ScopeItem> items = scopeItemRepository.findByCampaignId(campaignId, pageable);
         List<ScopeItem> filtered = items.getContent().stream()
                 .filter(i -> subjectType == null || subjectType.equals(i.getSubjectType()))
                 .filter(i -> status == null || status.equals(i.getStatus()))
@@ -50,10 +51,10 @@ public class ScopeItemService {
     }
 
     @Transactional(readOnly = true)
-    public Page<Decision> getDecisionsForRun(UUID runId, Pageable pageable) {
-        // Get all scope item IDs for this run
-        var scopeItems = scopeItemRepository.findByCampaignRunId(runId, Pageable.unpaged());
-        var scopeItemIds = scopeItems.getContent().stream()
+    public Page<Decision> getDecisionsForRun(UUID campaignId, Pageable pageable) {
+        // Scope items are at the campaign level, not the run level
+        var scopeItems = scopeItemRepository.findByCampaignId(campaignId);
+        var scopeItemIds = scopeItems.stream()
                 .map(ScopeItem::getId)
                 .toList();
         // Return decisions for those scope items

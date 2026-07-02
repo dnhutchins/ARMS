@@ -25,7 +25,7 @@ Testing:         JUnit 5 + Spring Boot Test + Testcontainers
 
 ## Data Model
 
-Mirrors the SARM draft spec — these JPA entities should be straightforward translations of the JSON schemas in `SARM_Specification_Draft_v0.1.txt`.
+Mirrors the SARM draft spec — these JPA entities should be straightforward translations of the JSON schemas in `SARM_Specification_Draft_v0.3.txt` (the current draft; v0.1 is superseded). Note that ARMS's internal entities are intentionally richer than the SARM wire model; the `/sarm/v1/**` endpoints must emit/accept only the v0.3 wire shapes (no campaign ref on Decisions, no core `subjectType`, `schemas`/`meta` envelopes, per-item `decisionOptions`). See `CLAUDE.md` → "SARM Specification References" for compliance details.
 
 ### Core entities
 
@@ -87,24 +87,22 @@ GET    /arms/api/v1/connectors/{id}/test
 
 ### Intercept Check API
 
-This is the most novel endpoint — see SARM spec §6. Performance target: p99 < 500ms. Must fail-open. Should be cacheable.
+This is the most novel endpoint — see **SARM v0.3 spec §6**. Performance target: p99 < 500ms. Must fail-open. Should be cacheable.
+
+The SARM-facing endpoint is `GET /sarm/v1/Intercept/check` and returns a single **aggregate action verdict** (v0.3 §6.3/§6.5) — NOT a campaign list. Do not expose internal campaign structure to the IdP (§1.4).
 
 ```http
-GET /arms/api/v1/intercept/check?subject=msmith@virginia.edu&audience=https://finance.virginia.edu
+GET /sarm/v1/Intercept/check?subject=msmith&audience=https://finance.virginia.edu
 
 200 OK
 {
-  "hasPendingItems": true,
-  "itemCount": 3,
-  "campaigns": [{
-    "campaignId": "...",
-    "campaignName": "Q3 2026 Group Attestation",
-    "behavior": "allow_deferral",
-    "audienceRelevant": true,
-    "redirectUrl": "https://arms.virginia.edu/attest/intercept/..."
-  }]
+  "action": "redirect_optional",
+  "redirectUrl": "https://arms.virginia.edu/attest/intercept/abc",
+  "message": "You have access reviews waiting. You can take care of them now, or continue and handle them later."
 }
 ```
+
+`action` is one of `none` / `redirect_optional` / `redirect_required`. (The internal `/arms/api/v1/intercept/check` convenience endpoint MAY return richer detail for ARMS's own UI, but the SARM endpoint must use the verdict shape above.)
 
 ---
 

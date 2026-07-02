@@ -9,12 +9,14 @@ import java.time.Instant;
 import java.util.*;
 
 /**
- * One discrete thing needing attestation, scoped to a CampaignRun.
+ * One discrete thing needing attestation, scoped to a Campaign.
  * Represents a subject (user, group member, etc.) that needs a certifier's decision.
+ * Scope items are discovered and managed at the campaign level. Campaign runs are
+ * individual cycles of communications/intercept actions against these campaign-level items.
  */
 @Entity
 @Table(name = "arms_scope_items", indexes = {
-    @Index(name = "idx_scope_items_campaign_run", columnList = "campaign_run_id"),
+    @Index(name = "idx_scope_items_campaign", columnList = "campaign_id"),
     @Index(name = "idx_scope_items_certifier", columnList = "assigned_certifier_id"),
     @Index(name = "idx_scope_items_subject", columnList = "subject_id"),
     @Index(name = "idx_scope_items_status", columnList = "status")
@@ -26,15 +28,13 @@ import java.util.*;
 public class ScopeItem extends BaseEntity {
 
     /**
-     * Campaign this scope item belongs to. Set at retrieval time, before a run exists.
+     * Campaign this scope item belongs to. Scope items are discovered and managed
+     * at the campaign level. Campaign runs are individual communication/intercept cycles
+     * against these campaign-level items.
      */
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "campaign_id")
     private Campaign campaign;
-
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "campaign_run_id")
-    private CampaignRun campaignRun;
 
     /**
      * Type of subject: user_access, group_membership, service_subscription
@@ -54,8 +54,11 @@ public class ScopeItem extends BaseEntity {
     /**
      * Unique identifier from the SARM source system.
      * Used to correlate items across syncs (upsert). Never null for source-fetched items.
+     * Uniqueness is enforced by a PARTIAL unique index (live rows only) managed via
+     * Flyway migration V9 — do NOT declare unique=true here, or Hibernate ddl-auto=update
+     * would try to add a conflicting full unique constraint.
      */
-    @Column(name = "source_id", length = 255, unique = true)
+    @Column(name = "source_id", length = 255)
     private String sourceId;
 
     @Column(name = "resource_label", length = 500)

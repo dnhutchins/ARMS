@@ -69,6 +69,7 @@ public class SarmSourceConnector extends Connector {
      * List of accepted SARM events (e.g., SCOPE_ITEM_CREATED, SCOPE_ITEM_UPDATED).
      * Received during handshake and confirmed by the admin.
      */
+    @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "accepted_events", columnDefinition = "jsonb")
     @Builder.Default
     private List<String> acceptedEvents = new ArrayList<>();

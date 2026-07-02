@@ -50,7 +50,7 @@ public class InterceptListController {
         // Group by campaign, preserving insertion order
         Map<UUID, List<ScopeItem>> groupedByCampaign = new LinkedHashMap<>();
         for (ScopeItem item : allPending) {
-            UUID campaignId = item.getCampaignRun().getCampaign().getId();
+            UUID campaignId = item.getCampaign().getId();
             groupedByCampaign.computeIfAbsent(campaignId, k -> new java.util.ArrayList<>()).add(item);
         }
 

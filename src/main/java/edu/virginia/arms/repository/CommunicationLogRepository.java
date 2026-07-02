@@ -13,8 +13,8 @@ import java.util.UUID;
 @Repository
 public interface CommunicationLogRepository extends JpaRepository<CommunicationLog, UUID> {
 
-    @Query("SELECT cl FROM CommunicationLog cl WHERE cl.campaignRunId = :runId ORDER BY cl.sentAt DESC")
-    Page<CommunicationLog> findByCampaignRunId(@Param("runId") UUID runId, Pageable pageable);
+    @Query("SELECT cl FROM CommunicationLog cl WHERE cl.campaignId = :campaignId ORDER BY cl.sentAt DESC")
+    Page<CommunicationLog> findByCampaignId(@Param("campaignId") UUID campaignId, Pageable pageable);
 
     @Query("SELECT cl FROM CommunicationLog cl WHERE cl.scopeItemId = :scopeItemId ORDER BY cl.sentAt DESC")
     Page<CommunicationLog> findByScopeItemId(@Param("scopeItemId") UUID scopeItemId, Pageable pageable);

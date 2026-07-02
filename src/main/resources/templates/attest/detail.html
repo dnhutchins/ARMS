@@ -29,7 +29,7 @@
                 <dt>Decision</dt>
                 <dd>
                     <span class="badge-arms"
-                          th:classappend="${decision.decision.equals('APPROVE')} ? 'badge-arms-active' : 'badge-arms-pending'"
+                          th:classappend="${decision.decision == 'APPROVE'} ? 'badge-arms-active' : 'badge-arms-pending'"
                           th:text="${decision.decision}">DECISION</span>
                 </dd>
                 <dt>Certifier</dt>
@@ -72,7 +72,7 @@
             <h3 class="arms-card-title"><i class="bi bi-pen"></i> Record Decision</h3>
         </div>
         <div class="arms-card-body">
-            <form th:action="@{/campaigns/attest/{id}/decide(id=${item.id})}" method="post">
+            <form th:action="@{/attest/{id}/decide(id=${item.id})}" method="post">
                 <div class="mb-3">
                     <label for="decision" class="form-label">Decision *</label>
                     <select id="decision" name="decision" class="form-select" required>

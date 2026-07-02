@@ -41,6 +41,10 @@ management:
 
 # ARMS-specific
 arms:
+  # Public base URL of this ARMS deployment, used to build absolute redirect
+  # targets in the SARM Intercept Check response (§6.3). Falls back to the
+  # request-derived URL when left blank.
+  base-url: ${ARMS_BASE_URL:}
   jwt:
     secret: ${ARMS_JWT_SECRET:change-me-in-production-use-a-long-random-string}
     expiration-ms: ${ARMS_JWT_EXPIRATION:86400000}

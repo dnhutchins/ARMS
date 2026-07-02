@@ -28,6 +28,7 @@ public class DecisionService {
     private final CommunicationLogRepository communicationLogRepository;
     private final RemediationDispatchRepository remediationDispatchRepository;
     private final AuditService auditService;
+    private final ConnectorService connectorService;
 
     /**
      * Records a decision on a ScopeItem.
@@ -72,15 +73,6 @@ public class DecisionService {
         scopeItem.recordDecision(decision);
         scopeItemRepository.save(scopeItem);
 
-        // Update run counters
-        CampaignRun run = scopeItem.getCampaignRun();
-        run.setDecidedItems(run.getDecidedItems() + 1);
-        if (run.getDecidedItems() >= run.getTotalItems() && run.isActive()) {
-            run.close();
-            log.info("All items decided for run {}, auto-closing", run.getId());
-        }
-        campaignRunRepository.save(run);
-
         // Log the decision for audit
         Map<String, Object> decisionData = Map.of(
                 "decision", decision.getDecision(),
@@ -92,10 +84,10 @@ public class DecisionService {
                 request.getCertifierId(), request.getCertifierId(),
                 request.getComment(), decisionData);
 
-        // Dispatch remediation if decision is revoke/remove
-        if (isRemediableDecision(request.getDecision())) {
-            dispatchRemediation(scopeItem, decision);
-        }
+        // Notify the source system of the decision (SARM §5). In v0.3 remediation is
+        // NOT a SARM call — the source system acts on the decision internally and MAY
+        // confirm asynchronously via a remediation.confirmed event. Fail-soft.
+        connectorService.dispatchDecision(scopeItem, decision);
 
         log.info("Recorded decision '{}' for ScopeItem {} by certifier {}",
                 request.getDecision(), scopeItem.getId(), request.getCertifierId());
@@ -114,50 +106,4 @@ public class DecisionService {
                 .orElseThrow(() -> new edu.virginia.arms.exception.ResourceNotFoundException("Decision", id.toString()));
     }
 
-    private boolean isRemediableDecision(String decision) {
-        return "revoke".equals(decision) || "remove".equals(decision);
-    }
-
-    private void dispatchRemediation(ScopeItem scopeItem, Decision decision) {
-        try {
-            CampaignRun run = scopeItem.getCampaignRun();
-            Campaign campaign = run.getCampaign();
-
-            // Remediation target is now obtained from campaign contextData
-            // (previously came from the SARM source connector's base URL)
-            String target = (String) campaign.getContextData().get("remediation_target");
-            if (target == null || target.isBlank()) {
-                log.warn("No remediation target configured for campaign {}, skipping remediation dispatch", campaign.getId());
-                return;
-            }
-
-            RemediationDispatch dispatch = RemediationDispatch.builder()
-                    .scopeItemId(scopeItem.getId())
-                    .campaignRunId(run.getId())
-                    .triggeringDecision(decision.getDecision())
-                    .target(target)
-                    .action(decision.getDecision())
-                    .status("pending")
-                    .build();
-
-            dispatch = remediationDispatchRepository.save(dispatch);
-            dispatch.dispatch();
-            remediationDispatchRepository.save(dispatch);
-
-            log.info("Dispatched remediation {} for ScopeItem {}",
-                    decision.getDecision(), scopeItem.getId());
-        } catch (Exception e) {
-            log.error("Failed to dispatch remediation for ScopeItem {}: {}",
-                    scopeItem.getId(), e.getMessage());
-            // Don't fail the decision — remediation is best-effort
-        }
-    }
-
-    // Required references injected by Spring via setter
-    private CampaignRunRepository campaignRunRepository;
-
-    @Autowired
-    public void setCampaignRunRepository(CampaignRunRepository campaignRunRepository) {
-        this.campaignRunRepository = campaignRunRepository;
-    }
 }

@@ -436,6 +436,7 @@ public class ConnectorController {
     /**
      * Execute scope item discovery (POST from discover form).
      * POST /connectors/{id}/discover
+     * Scope items are discovered at the campaign level, not the run level.
      */
     @PostMapping(value = "/{id}/discover", produces = MediaType.TEXT_HTML_VALUE)
     @PreAuthorize("hasRole('ADMIN')")
@@ -443,35 +444,17 @@ public class ConnectorController {
                                  @RequestParam UUID campaignId,
                                  RedirectAttributes redirectAttributes) {
         try {
-            CampaignRunCreateRequest runConfig = new CampaignRunCreateRequest();
-            CampaignRun run = campaignService.startCampaignRun(campaignId, runConfig);
-            int count = connectorService.discoverScopeItems(id, run.getId());
+            // Fetch items from the source system
+            List<SarmScopeItem> sarmItems = connectorService.fetchScopeItemsForCampaign(campaignId);
+            // Confirm and persist them at the campaign level
+            int count = connectorService.confirmScopeItems(campaignId, sarmItems);
             redirectAttributes.addFlashAttribute("message",
-                    "Discovered " + count + " scope items from connector.");
-            return "redirect:/connectors";
+                    "Discovered " + count + " scope items for campaign from connector.");
+            return "redirect:/campaigns/" + campaignId;
         } catch (Exception e) {
             redirectAttributes.addFlashAttribute("error", "Discovery failed: " + e.getMessage());
             return "redirect:/connectors/" + id + "/discover";
         }
-    }
-
-    // ==================== Discovered Scope Items ====================
-
-    /**
-     * List scope items discovered by a connector for a campaign run.
-     * GET /connectors/{id}/discover/{runId}/items
-     */
-    @GetMapping("/{id}/discover/{runId}/items")
-    @PreAuthorize("hasRole('ADMIN')")
-    public String listDiscoveredItems(@PathVariable UUID id,
-                                       @PathVariable UUID runId,
-                                       Model model) {
-        List<ScopeItem> items = connectorService.getDiscoveredScopeItems(runId);
-        model.addAttribute("items", items);
-        model.addAttribute("connectorId", id);
-        model.addAttribute("campaignRunId", runId);
-        model.addAttribute("pageTitle", "Discovered Scope Items");
-        return "connector-items";
     }
 
     // ==================== Retrieved Scope Items (deprecated) ====================

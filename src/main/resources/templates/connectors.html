@@ -33,18 +33,35 @@
                 <tbody>
                     <tr th:each="c : ${connectors}">
                         <td>
-                            <i class="bi bi-globe fs-5 text-info"></i>
+                            <span th:switch="${c.connectorType}">
+                                <i th:case="'EMAIL'" class="bi bi-envelope fs-5 text-success me-2"></i>
+                                <i th:case="'CERTIFIER_SOURCE'" class="bi bi-people fs-5 text-warning me-2"></i>
+                                <i th:case="'AUTH_SOURCE'" class="bi bi-shield-lock fs-5 text-primary me-2"></i>
+                                <i th:case="*" class="bi bi-globe fs-5 text-info me-2"></i>
+                            </span>
                             <a th:href="@{'/connectors/' + ${c.id} + '/edit'}"
                                th:text="${c.name}" class="text-decoration-none" style="color:var(--uva-blue);"></a>
                         </td>
                         <td>
-                            <span class="badge-arms badge-arms-info">SARM Source</span>
+                            <span th:switch="${c.connectorType}">
+                                <span th:case="'SARM_SOURCE'" class="badge-arms badge-arms-info">SARM Source</span>
+                                <span th:case="'EMAIL'" class="badge-arms badge-arms-warning">Email (SMTP)</span>
+                                <span th:case="'CERTIFIER_SOURCE'" class="badge-arms badge-arms-active">Certifier Source</span>
+                                <span th:case="'AUTH_SOURCE'" class="badge-arms badge-arms-error">Auth Source</span>
+                                <span th:case="*" class="badge-arms badge-arms-info">SARM Source</span>
+                            </span>
                         </td>
                         <td>
                             <a th:href="${c.detailField1}" target="_blank" th:text="${c.detailField1}" class="text-decoration-none text-muted" style="font-size:0.9em;"></a>
                         </td>
                         <td>
-                            <span class="badge-arms badge-arms-warning">Bearer Token</span>
+                            <span th:switch="${c.authMethod}">
+                                <span th:case="'OAUTH2'" class="badge-arms badge-arms-info">OAuth 2.0</span>
+                                <span th:case="'API_KEY'" class="badge-arms badge-arms-warning">API Key</span>
+                                <span th:case="'BASIC_AUTH'" class="badge-arms badge-arms-active">Basic Auth</span>
+                                <span th:case="'N/A'" class="badge-arms badge-arms-info">N/A</span>
+                                <span th:case="*" class="badge-arms badge-arms-warning">Bearer Token</span>
+                            </span>
                         </td>
                         <td>
                             <span class="badge-arms"

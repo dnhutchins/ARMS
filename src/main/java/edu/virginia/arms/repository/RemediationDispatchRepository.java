@@ -13,8 +13,8 @@ import java.util.UUID;
 @Repository
 public interface RemediationDispatchRepository extends JpaRepository<RemediationDispatch, UUID> {
 
-    @Query("SELECT rd FROM RemediationDispatch rd WHERE rd.campaignRunId = :runId ORDER BY rd.dispatchedAt DESC")
-    Page<RemediationDispatch> findByCampaignRunId(@Param("runId") UUID runId, Pageable pageable);
+    @Query("SELECT rd FROM RemediationDispatch rd WHERE rd.campaignId = :campaignId ORDER BY rd.dispatchedAt DESC")
+    Page<RemediationDispatch> findByCampaignId(@Param("campaignId") UUID campaignId, Pageable pageable);
 
     @Query("SELECT rd FROM RemediationDispatch rd WHERE rd.scopeItemId = :scopeItemId ORDER BY rd.dispatchedAt DESC")
     Page<RemediationDispatch> findByScopeItemId(@Param("scopeItemId") UUID scopeItemId, Pageable pageable);

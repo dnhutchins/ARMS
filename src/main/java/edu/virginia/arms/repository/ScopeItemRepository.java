@@ -15,42 +15,28 @@ import java.util.UUID;
 @Repository
 public interface ScopeItemRepository extends JpaRepository<ScopeItem, UUID> {
 
-    @Query("SELECT si FROM ScopeItem si WHERE si.campaignRun.id = :runId AND si.deletedAt IS NULL")
-    Page<ScopeItem> findByCampaignRunId(@Param("runId") UUID runId, Pageable pageable);
-
-    @Query("SELECT COUNT(si) FROM ScopeItem si WHERE si.campaignRun.id = :runId AND si.deletedAt IS NULL")
-    long countByCampaignRunId(@Param("runId") UUID runId);
-
     @Query("SELECT si FROM ScopeItem si WHERE si.assignedCertifierId = :certifierId AND si.status = 'pending' AND si.deletedAt IS NULL")
     Page<ScopeItem> findByCertifierAndPending(@Param("certifierId") String certifierId, Pageable pageable);
 
-    @Query("SELECT si FROM ScopeItem si WHERE si.campaignRun.id = :runId AND si.status = 'pending' AND si.deletedAt IS NULL")
-    long countPendingByRunId(@Param("runId") UUID runId);
-
-    @Query("SELECT si FROM ScopeItem si WHERE si.campaignRun.id = :runId AND si.status = 'decided' AND si.deletedAt IS NULL")
-    long countDecidedByRunId(@Param("runId") UUID runId);
-
-    @Query("SELECT si FROM ScopeItem si WHERE si.subjectId = :subjectId AND si.campaignRun.state = 'active' AND si.deletedAt IS NULL")
+    @Query("SELECT DISTINCT si FROM ScopeItem si JOIN si.campaign c JOIN c.runs cr " +
+           "WHERE cr.state = 'active' AND si.subjectId = :subjectId AND si.deletedAt IS NULL")
     List<ScopeItem> findBySubjectIdAndActiveRun(@Param("subjectId") String subjectId);
 
-    @Query("SELECT DISTINCT si FROM ScopeItem si LEFT JOIN FETCH si.campaignRun cr LEFT JOIN FETCH cr.campaign " +
+    @Query("SELECT DISTINCT si FROM ScopeItem si JOIN si.campaign c JOIN c.runs cr " +
            "WHERE cr.state = 'active' AND si.deletedAt IS NULL " +
            "AND (si.assignedCertifierId = :eppn OR si.certifierHint = :eppn) ORDER BY si.dueDate ASC")
     List<ScopeItem> findPendingForUser(@Param("eppn") String eppn);
 
-    @Query("SELECT DISTINCT si FROM ScopeItem si LEFT JOIN si.campaignRun cr " +
-           "WHERE si.status = 'pending' AND si.deletedAt IS NULL " +
+    @Query("SELECT DISTINCT si FROM ScopeItem si JOIN si.campaign c JOIN c.runs cr " +
+           "WHERE cr.state = 'active' AND si.status = 'pending' AND si.deletedAt IS NULL " +
            "AND si.dueDate IS NOT NULL AND si.dueDate <= :now " +
-           "AND si.reminderCount < cr.maxReminders " +
+           "AND si.reminderCount < 3 " +
            "ORDER BY si.dueDate ASC")
     List<ScopeItem> findOverdueForReminders(@Param("now") java.time.Instant now);
 
     Optional<ScopeItem> findByIdAndDeletedAtIsNull(UUID id);
 
     List<ScopeItem> findByIdInAndDeletedAtIsNull(List<UUID> ids);
-
-    @Query("SELECT si FROM ScopeItem si WHERE si.campaignRun.id = :runId AND si.status = :status AND si.deletedAt IS NULL")
-    Page<ScopeItem> findByCampaignRunIdAndStatus(@Param("runId") UUID runId, @Param("status") String status, Pageable pageable);
 
     @Query("SELECT COUNT(si) FROM ScopeItem si WHERE si.status = 'pending' AND si.deletedAt IS NULL")
     long countPendingForAttestation();
@@ -62,8 +48,21 @@ public interface ScopeItemRepository extends JpaRepository<ScopeItem, UUID> {
     @Query("SELECT si FROM ScopeItem si WHERE si.campaign.id = :campaignId AND si.deletedAt IS NULL")
     List<ScopeItem> findByCampaignId(@Param("campaignId") UUID campaignId);
 
+    @Query("SELECT si FROM ScopeItem si WHERE si.campaign.id = :campaignId AND si.deletedAt IS NULL")
+    Page<ScopeItem> findByCampaignId(@Param("campaignId") UUID campaignId, Pageable pageable);
+
     @Query("SELECT COUNT(si) FROM ScopeItem si WHERE si.campaign.id = :campaignId AND si.deletedAt IS NULL")
     long countByCampaignId(@Param("campaignId") UUID campaignId);
 
+    @Query("SELECT si FROM ScopeItem si WHERE si.campaign.id = :campaignId AND si.status = :status AND si.deletedAt IS NULL")
+    Page<ScopeItem> findByCampaignIdAndStatus(@Param("campaignId") UUID campaignId, @Param("status") String status, Pageable pageable);
+
     Optional<ScopeItem> findBySourceIdAndDeletedAtIsNull(@Param("sourceId") String sourceId);
+
+    /**
+     * Find by source id regardless of soft-delete state. Used to resurrect a
+     * previously soft-deleted item during re-sync instead of inserting a duplicate
+     * (which would violate the source_id unique index).
+     */
+    Optional<ScopeItem> findBySourceId(@Param("sourceId") String sourceId);
 }

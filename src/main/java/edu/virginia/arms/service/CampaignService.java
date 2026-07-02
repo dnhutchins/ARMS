@@ -37,7 +37,7 @@ import java.util.UUID;
 
 /**
  * Service for managing Campaigns and CampaignRuns.
- * Handles campaign CRUD, run lifecycle, and scope item discovery.
+ * Handles campaign CRUD and run lifecycle. Scope item discovery is handled by ConnectorService.
  */
 @Slf4j
 @Service
@@ -210,12 +210,13 @@ public class CampaignService {
     public CampaignRun activateRun(UUID runId) {
         CampaignRun run = getRun(runId);
         run.start();
+        // Set totalItems to the current campaign scope item count
+        // (scope items belong to the campaign, not the run)
+        long itemCount = scopeItemRepository.countByCampaignId(run.getCampaign().getId());
+        run.setTotalItems((int) itemCount);
         run = campaignRunRepository.save(run);
 
-        // Discover scope items from the connected source system
-        discoverScopeItems(run);
-
-        log.info("Activated campaign run: {}", runId);
+        log.info("Activated campaign run: {} with {} scope items from campaign {}", runId, itemCount, run.getCampaign().getId());
         return run;
     }
 
@@ -270,7 +271,9 @@ public class CampaignService {
                 .certifierId(request.getCertifierId())
                 .channel(request.getChannel())
                 .comment(request.getComment())
-                .idempotencyKey(request.getIdempotencyKey())
+                .idempotencyKey(request.getIdempotencyKey() != null && !request.getIdempotencyKey().isBlank()
+                        ? request.getIdempotencyKey()
+                        : UUID.randomUUID().toString())
                 .build();
 
         decision = decisionRepository.save(decision);
@@ -280,6 +283,10 @@ public class CampaignService {
         log.info("Recorded decision '{}' on scope item {}", decision.getDecision(), scopeItemId);
         auditService.logCreate("Decision", decision.getId(), request.getCertifierId(),
                 item.getSubjectLabel(), Map.of("decision", decision.getDecision(), "channel", decision.getChannel()));
+
+        // Notify the source system of the decision (SARM §5). Fail-soft: a transport
+        // error here must not roll back the locally-recorded decision.
+        connectorService.dispatchDecision(item, decision);
 
         return DecisionResponse.builder()
                 .decision(decision.getDecision())
@@ -291,40 +298,34 @@ public class CampaignService {
 
     /**
      * Bulk attestation: record the same decision on multiple scope items.
+     * Scope items are at the campaign level.
      */
     @Transactional
-    public void bulkAttest(UUID runId, List<UUID> scopeItemIds, String decision, String comment) {
-        CampaignRun run = campaignRunRepository.findById(runId)
-                .orElseThrow(() -> new edu.virginia.arms.exception.ResourceNotFoundException("CampaignRun", runId.toString()));
-
+    public void bulkAttest(UUID campaignId, List<UUID> scopeItemIds, String decision, String comment) {
         List<ScopeItem> items = scopeItemRepository.findByIdInAndDeletedAtIsNull(scopeItemIds);
         for (ScopeItem item : items) {
+            // Ensure the item belongs to the specified campaign
+            if (!item.getCampaign().getId().equals(campaignId)) {
+                log.warn("Skipping scope item {} — belongs to different campaign", item.getId());
+                continue;
+            }
             if (!item.isDecided()) {
                 Decision d = Decision.builder()
                         .scopeItemId(item.getId())
                         .decision(decision)
                         .comment(comment)
                         .channel("web")
+                        .idempotencyKey(UUID.randomUUID().toString())
                         .build();
                 d = decisionRepository.save(d);
                 item.recordDecision(d);
                 scopeItemRepository.save(item);
+                // Notify the source system of each bulk decision (SARM §5), fail-soft.
+                connectorService.dispatchDecision(item, d);
                 log.info("Bulk decision '{}' on scope item {}", decision, item.getId());
             }
         }
-        log.info("Bulk attested {} items for run {}", items.size(), runId);
-    }
-
-    /**
-     * Discovers scope items for a campaign run.
-     * Scope items are provided by external systems via API calls to the AE,
-     * not through connector relationships on the Campaign entity.
-     */
-    private void discoverScopeItems(CampaignRun run) {
-        // Scope items are now discovered via API calls to the AE,
-        // not through a connector relationship on the Campaign.
-        // The totalItems will be set when scope items are received.
-        log.info("Scope discovery for run {} — waiting for external scope item submissions", run.getId());
+        log.info("Bulk attested {} items for campaign {}", items.size(), campaignId);
     }
 
     /**

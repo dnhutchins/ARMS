@@ -17,7 +17,7 @@ import java.util.*;
 @Entity
 @Table(name = "arms_communication_logs", indexes = {
     @Index(name = "idx_comm_logs_scope_item", columnList = "scope_item_id"),
-    @Index(name = "idx_comm_logs_campaign_run", columnList = "campaign_run_id"),
+    @Index(name = "idx_comm_logs_campaign", columnList = "campaign_id"),
     @Index(name = "idx_comm_logs_type", columnList = "type")
 })
 @Getter @Setter
@@ -26,8 +26,8 @@ import java.util.*;
 @Builder
 public class CommunicationLog extends BaseEntity {
 
-    @Column(name = "campaign_run_id", nullable = false)
-    private UUID campaignRunId;
+    @Column(name = "campaign_id", nullable = false)
+    private UUID campaignId;
 
     @Column(name = "scope_item_id")
     private UUID scopeItemId;
@@ -81,10 +81,10 @@ public class CommunicationLog extends BaseEntity {
     @Column(name = "error_message", length = 2000)
     private String errorMessage;
 
-    public static CommunicationLog email(UUID campaignRunId, UUID scopeItemId, String recipient,
+    public static CommunicationLog email(UUID campaignId, UUID scopeItemId, String recipient,
                                           String subject, String templateName) {
         return CommunicationLog.builder()
-                .campaignRunId(campaignRunId)
+                .campaignId(campaignId)
                 .scopeItemId(scopeItemId)
                 .type("email")
                 .recipient(recipient)

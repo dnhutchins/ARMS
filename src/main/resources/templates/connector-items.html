@@ -78,7 +78,7 @@
                         </td>
                         <td>
                             <span class="badge-arms"
-                                  th:classappend="${item.attestationStatus.equals('ATTESTED') ? 'badge-arms-active' : (item.attestationStatus.equals('PENDING') ? 'badge-arms-pending' : 'badge-arms-info')}"
+                                  th:classappend="${item.attestationStatus == 'ATTESTED' ? 'badge-arms-active' : (item.attestationStatus == 'PENDING' ? 'badge-arms-pending' : 'badge-arms-info')}"
                                   th:text="${item.attestationStatus}">PENDING</span>
                         </td>
                         <td>

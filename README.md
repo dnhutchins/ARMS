@@ -107,6 +107,8 @@ docker service logs arms_arms
 | POST | `/arms/api/v1/connectors` | Register a connector (admin) |
 | GET | `/arms/api/v1/connectors/{id}/test` | Test connector connectivity (admin) |
 
+> **SARM v0.3 note:** The endpoints above are ARMS's internal REST API. The standardized **SARM wire endpoints** (per `SARM_Specification_Draft_v0.3.txt`) live under `/sarm/v1/**`: `GET /sarm/v1/ScopeItems`, `GET /sarm/v1/ScopeItems/{id}`, `POST /sarm/v1/Decisions`, `GET /sarm/v1/Intercept/check` (verdict-only response), and `POST /sarm/v1/capabilities`. These are the interoperability surface and are still being implemented; see `CLAUDE.md` → "SARM Specification References" for the compliance requirements.
+
 ### Web UI Pages
 
 | Path | Description | Auth Required |

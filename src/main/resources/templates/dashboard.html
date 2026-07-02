@@ -83,9 +83,7 @@
                         <td th:if="${run.campaign == null}" class="text-muted">—</td>
                         <td>
                             <span class="badge-arms"
-                                  th:classappend="${run.state.equals('active')} ? 'badge-arms-active' :
-                                                 ${run.state.equals('pending')} ? 'badge-arms-pending' :
-                                                 ${run.state.equals('closed')} ? 'badge-arms-info' : 'badge-arms-inactive'"
+                                  th:classappend="${run.state == 'active' ? 'badge-arms-active' : (run.state == 'pending' ? 'badge-arms-pending' : (run.state == 'closed' ? 'badge-arms-info' : 'badge-arms-inactive'))}"
                                   th:text="${run.state}">pending</span>
                         </td>
                         <td class="text-center" th:text="${run.totalItems}">0</td>

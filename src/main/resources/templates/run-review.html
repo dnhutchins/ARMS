@@ -76,7 +76,7 @@
             <div class="d-flex gap-2 mt-4">
                 <form th:action="@{/campaigns/{id}/runs/{runId}/start(id=${campaignId}, runId=${run.id})}"
                       method="post" class="d-inline"
-                      th:onsubmit="'return confirm(\'Start run #' + ${run.runNumber} + '? This will activate the run and begin scope item discovery.\')'">
+                      th:onsubmit="'return confirm(\'Start run #' + ${run.runNumber} + '? This will activate the run and begin the communication/intercept cycle. Scope items are managed at the campaign level.\')'">
                     <button class="btn-arms btn-arms-orange" type="submit">
                         <i class="bi bi-play-circle"></i> Start Run
                     </button>

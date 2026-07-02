@@ -17,7 +17,7 @@
     <div class="d-flex justify-content-between align-items-center mb-3">
         <h1 class="mb-0">Run #<span th:text="${run.runNumber}">1</span></h1>
         <span class="badge-arms"
-              th:classappend="${run.state.equals('active') ? 'badge-arms-active' : (run.state.equals('pending') ? 'badge-arms-pending' : 'badge-arms-info')}"
+              th:classappend="${run.state == 'active' ? 'badge-arms-active' : (run.state == 'pending' ? 'badge-arms-pending' : 'badge-arms-info')}"
               th:text="${run.state}">pending</span>
     </div>
     <p class="page-header-text mb-0" th:text="${run.campaign.name}">Campaign</p>
@@ -74,23 +74,23 @@
         </div>
     </div>
 
-    <!-- Stats row -->
+    <!-- Stats row — scope items are at the campaign level -->
     <div class="row g-3 mb-4">
         <div class="col-sm-3">
             <div class="stat-card blue-accent">
-                <div class="stat-card-value" th:text="${run.totalItems}">0</div>
+                <div class="stat-card-value" th:text="${run.totalItems != null ? run.totalItems : (pendingCount + decidedCount)}">0</div>
                 <div class="stat-card-label">Total Items</div>
             </div>
         </div>
         <div class="col-sm-3">
             <div class="stat-card green-accent">
-                <div class="stat-card-value" style="color:var(--uva-green);" th:text="${run.decidedItems}">0</div>
+                <div class="stat-card-value" style="color:var(--uva-green);" th:text="${decidedCount != null ? decidedCount : run.decidedItems}">0</div>
                 <div class="stat-card-label">Decided</div>
             </div>
         </div>
         <div class="col-sm-3">
             <div class="stat-card" style="border-left:3px solid var(--uva-orange);">
-                <div class="stat-card-value" style="color:var(--uva-orange);" th:text="${run.pendingItems}">0</div>
+                <div class="stat-card-value" style="color:var(--uva-orange);" th:text="${pendingCount != null ? pendingCount : run.pendingItems}">0</div>
                 <div class="stat-card-label">Pending</div>
             </div>
         </div>
@@ -102,11 +102,11 @@
                     </div>
                     <div class="progress-bar-arms">
                         <div class="progress-bar-fill green"
-                             th:style="'width:' + ${run.totalItems > 0 ? ((run.decidedItems * 100) / run.totalItems) : 0} + '%'">
+                             th:style="'width:' + ${run.totalItems != null && run.totalItems > 0 ? ((run.decidedItems * 100) / run.totalItems) : ((pendingCount + decidedCount) > 0 ? ((decidedCount * 100) / (pendingCount + decidedCount)) : 0)} + '%'">
                         </div>
                     </div>
                     <small style="font-family:'Libre Franklin',sans-serif;font-size:0.75rem;color:var(--uva-gray-text);"
-                           th:text="${run.totalItems > 0 ? ((run.decidedItems * 100) / run.totalItems) : 0} + '%'">0%</small>
+                           th:text="${run.totalItems != null && run.totalItems > 0 ? ((run.decidedItems * 100) / run.totalItems) : ((pendingCount + decidedCount) > 0 ? ((decidedCount * 100) / (pendingCount + decidedCount)) : 0)} + '%'">0%</small>
                 </div>
             </div>
         </div>
@@ -115,6 +115,11 @@
     <div th:if="${run.state.equals('active')}">
         <a class="btn-arms btn-arms-primary mb-4" th:href="@{/campaigns/{id}/runs/{runId}/close(id=${run.campaign.id}, runId=${run.id})}">
             <i class="bi bi-check-circle"></i> Close Run
+        </a>
+    </div>
+    <div th:if="${run.state.equals('pending')}">
+        <a class="btn-arms btn-arms-orange mb-4" th:href="@{/campaigns/{id}/runs/{runId}/start(id=${run.campaign.id}, runId=${run.id})}">
+            <i class="bi bi-play-circle"></i> Start Run
         </a>
     </div>
 
@@ -142,17 +147,23 @@
                         <td th:text="${item.assignedCertifierId}">-</td>
                         <td>
                             <span th:if="${item.decision != null}"
-                                  th:classappend="${item.decision.decision.equals('APPROVE')} ? 'badge-arms-active' : 'badge-arms-pending'"
+                                  th:classappend="${item.decision.decision == 'APPROVE'} ? 'badge-arms-active' : 'badge-arms-pending'"
                                   th:class="badge-arms"
                                   th:text="${item.decision.decision}">-</span>
                             <span th:unless="${item.decision != null}" class="text-muted">Pending</span>
                         </td>
                         <td th:text="${item.dueDate != null ? #temporals.format(item.dueDate, 'MMM dd, yyyy') : '-'}">-</td>
                         <td>
-                            <a class="btn-arms btn-arms-outline btn-sm"
-                               th:href="@{/campaigns/scope-items/{id}(id=${item.id})}">
-                                <i class="bi bi-eye"></i> View
-                            </a>
+                            <div class="d-flex gap-1">
+                                <a class="btn-arms btn-arms-outline btn-sm"
+                                   th:href="@{/campaigns/scope-items/{id}(id=${item.id})}">
+                                    <i class="bi bi-eye"></i> View
+                                </a>
+                                <a class="btn-arms btn-arms-orange btn-sm"
+                                   th:href="@{/campaigns/scope-items/{id}/decision-form(id=${item.id})}">
+                                    <i class="bi bi-pen"></i> Decide
+                                </a>
+                            </div>
                         </td>
                     </tr>
                     <tr th:if="${items == null or #lists.isEmpty(items)}">

@@ -6,6 +6,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ARMS (Attestation and Recertification Management System) is a NEW implementation of the SARM (System for Attestation and Recertification Management) specification. It's a Spring Boot application designed to manage attestation campaigns, handle certifier decisions, and integrate with identity providers for intercept-based authentication flows.
 
+> **Reference specification: `SARM_Specification_Draft_v0.3.txt`** (Working Draft v0.3, June 2026). All SARM section (§) references in this document target v0.3. The older `SARM_Specification_Draft_v0.1.txt` is retained for history only — do not design against it. See the **SARM Specification References** section near the end for the v0.3 wire-model compliance requirements and known gaps.
+
 ## Reference Stack
 
 When generating code or making architectural decisions, use this conservative, TAP-native stack:
@@ -98,24 +100,30 @@ GET    /arms/api/v1/connectors/{id}/test
 
 ### Intercept Check API
 
-This is the most novel endpoint. See SARM spec §6. Performance target: p99 < 500ms. Must fail-open. Should be cacheable.
+This is the most novel endpoint. See **SARM v0.3 spec §6**. Performance target: p99 < 500ms. Must fail-open. Should be cacheable (TTL up to 60s per §6.4).
+
+**IMPORTANT — v0.3 changed this response shape.** The SARM endpoint is `GET /sarm/v1/Intercept/check` and returns a single **aggregate action verdict**, NOT a list of campaigns. Per the minimal-wire-surface principle (§1.4, §6.3), the IdP MUST NOT receive the AE's internal campaign structure, item counts, or scoping logic — only the verdict, an optional redirect target, and an optional display message. If a user has items across multiple internal campaigns, the AE reconciles them itself (typically returning the most restrictive action).
 
 ```http
-GET /arms/api/v1/intercept/check?subject=msmith@virginia.edu&audience=https://finance.virginia.edu
+GET /sarm/v1/Intercept/check?subject=msmith&audience=https://finance.virginia.edu
 
 200 OK
+Content-Type: application/json
 {
-  "hasPendingItems": true,
-  "itemCount": 3,
-  "campaigns": [{
-    "campaignId": "...",
-    "campaignName": "Q3 2026 Group Attestation",
-    "behavior": "allow_deferral",
-    "audienceRelevant": true,
-    "redirectUrl": "https://arms.virginia.edu/attest/intercept/..."
-  }]
+  "action": "redirect_optional",
+  "redirectUrl": "https://arms.virginia.edu/attest/intercept/abc",
+  "message": "You have access reviews waiting. You can take care of them now, or continue and handle them later."
 }
 ```
+
+Action values (§6.5):
+- `none` — no pending items apply; IdP continues transparently, no redirect.
+- `redirect_optional` — pending items exist; IdP SHOULD offer redirect but MUST allow auth to continue. `redirectUrl` REQUIRED.
+- `redirect_required` — IdP MUST send user to `redirectUrl` before auth completes. `redirectUrl` REQUIRED.
+
+`message` is presentation-only: the IdP MAY display it verbatim, MUST NOT parse it or branch on it, and SHOULD treat it as untrusted display text (escape for context; §11.3). On timeout/error the IdP MUST fail open (treat as `none`; §6.4, §11.4).
+
+> The internal AE convenience endpoint `GET /arms/api/v1/intercept/check` and the `/intercept/list` web page MAY expose richer campaign detail for ARMS's own UI, but the **SARM-facing** `/sarm/v1/Intercept/check` endpoint MUST conform to the verdict-only shape above.
 
 ### Authorization
 
@@ -186,12 +194,18 @@ Implement via Spring Security `@PreAuthorize` annotations and role mapping from 
 
 ## Architecture Overview
 
-The SARM architecture defines four primary interactions:
+> Reference spec: **`SARM_Specification_Draft_v0.3.txt`** (Working Draft v0.3, June 2026). This supersedes v0.1. Section (§) references throughout this document point at v0.3.
 
-1. **Scope Discovery**: Attestation Engine queries Source Systems for items needing attestation via `GET /sarm/v1/ScopeItems`
-2. **Decision Notification**: Attestation Engine records certifier decisions, dispatches remediation to Source Systems
-3. **Remediation Dispatch**: Triggering downstream actions in source systems
-4. **Intercept Check**: Identity Provider queries AE during authentication to determine if user has pending attestations, enabling redirect to complete them
+The SARM v0.3 architecture defines **three** primary interactions (§2). Remediation is NOT a SARM call in v0.3 — it is performed internally by the Source System and MAY be reported back via an optional event.
+
+1. **Scope Discovery** (§4): Attestation Engine queries Source Systems for items needing attestation via `GET /sarm/v1/ScopeItems` (and single-item `GET /sarm/v1/ScopeItems/{id}`).
+2. **Decision Notification** (§5): Attestation Engine pushes certifier decisions to the Source System via `POST /sarm/v1/Decisions`. The SS acts on the decision internally (remediation) and MAY confirm completion via a `remediation.confirmed` event.
+3. **Intercept Check** (§6): Identity Provider queries the AE during authentication via `GET /sarm/v1/Intercept/check` to get an action verdict (`none` / `redirect_optional` / `redirect_required`).
+
+Supporting mechanisms:
+- **Capability Exchange** (§4.7): OPTIONAL configuration-time handshake `POST /sarm/v1/capabilities`. The SS declares conformance level, async support, conditional-GET support, event vocabulary, and signing; the AE declares only its return channel (presence of which signals async capability) and signing. Conservative defaults apply when skipped.
+- **Events/Webhooks** (§7): unidirectional SS→AE. SARM standardizes only the event **envelope**; it defines NO event vocabulary. Consumers MUST ignore unrecognized event types. `type` values like `remediation.confirmed` / `scope.discovered` are conventional/illustrative only.
+- **Message Signing** (§11.6): OPTIONAL, negotiated in the capability exchange. Whole-message JWS over an RFC-8785-canonicalized digest, with `iat`/`exp`/`iss`; algorithm is handshake-pinned (never trust the JWS header; reject `alg:none`). SS signs ScopeItems/events, AE signs Decisions.
 
 ## Common Development Tasks
 
@@ -313,15 +327,22 @@ docker-compose up -d
 |------|--------|--------|
 | `ConnectorService.querySourceSystem()` | Returns `List.of()` | No real source system integration |
 | `ConnectorService.pingSourceSystem()` | Returns "OK" | Stub |
-| `DecisionService.recordDecision()` | Overlaps with `CampaignService.recordDecision()` | Duplicate logic — both record decisions with slight differences |
+| `DecisionService.recordDecision()` | Overlaps with `CampaignService.recordDecision()` | Duplicate logic — both record decisions with slight differences. Both now dispatch to the SARM source via `ConnectorService.dispatchDecision` (§5). |
 | **No SAML2/OIDC client config** | Only OAuth2 resource server (JWT) | `application.yaml` has no `spring.security.oauth2.client` section |
 | **No email/notification sending** | `NotificationChannel` enum exists but unused | No actual email infrastructure |
 | **No @Scheduled methods** | `@EnableScheduling` present but no scheduled tasks | No reminders, expirations, or cleanup |
-| **No SARM spec controllers** | `GET /sarm/v1/ScopeItems` and `POST /sarm/v1/Decisions` | Referenced in SecurityConfig but no controller implements them |
+| **SARM roles** | ARMS is the **Attestation Engine (AE)**, not a Source System | As the AE it CONSUMES `/sarm/v1/ScopeItems` and POSTs to `/sarm/v1/Decisions` on the Source System (client role, via `SarmClient`), and EXPOSES `/sarm/v1/Intercept/check` (§6) plus an event webhook receiver (§7). It does NOT implement ScopeItems/Decisions as *producer* endpoints — that is the Source System's side. |
 
-### Missing API Endpoints (per CLAUDE.md spec)
+### SARM v0.3 endpoint status (by ARMS role)
 
-- `GET /sarm/v1/ScopeItems` and `POST /sarm/v1/Decisions` — referenced in SecurityConfig but no controller implements them. `CampaignService.getRun()` exists but is only accessible via the `/arms/api/v1/runs/{runId}/report` endpoint in ScopeItemController.
+**Exposed by ARMS (server side):**
+- **`GET /sarm/v1/Intercept/check`** (§6) — ✅ implemented (`SarmInterceptController` + `InterceptService.checkInterceptVerdict`). Returns the v0.3 verdict shape (`action`/`redirectUrl`/`message`), reconciling to the most restrictive action. Public/fail-open, cacheable. The legacy `/arms/api/v1/intercept/check` (richer campaign shape) remains for the ARMS UI only.
+- **Inbound event webhook** (§7) — ❌ not implemented. Should accept the event envelope, use event `id` as idempotency key, ignore unrecognized `type`s; handles `remediation.confirmed` (async completion, §5.4) and `scope.discovered` (§4.6 push).
+
+**Consumed by ARMS (client side, via `SarmClient`):**
+- **`GET /sarm/v1/ScopeItems` + `/{id}`** (§4) — ✅ scope discovery (paginated fetch). Single-item conditional GET (`If-None-Match`) not yet used.
+- **`POST /sarm/v1/Decisions`** (§5) — ✅ `SarmClient.sendDecision` implemented with 201/200/202/409/400 handling and Decision-`id` idempotency; wire DTO `SarmDecision` carries NO `campaignId`. Now **wired into the decision-recording flow**: both `CampaignService.recordDecision`/`bulkAttest` and `DecisionService.recordDecision` call `ConnectorService.dispatchDecision(item, decision)`, which notifies the campaign's SARM source (fail-soft) and records the outcome as a `RemediationDispatch` (confirmed on 201/200, dispatched-awaiting-event on 202, failed on 409/4xx/transport error). The wire `scopeItemId` is the opaque SS `sourceId`, not the AE UUID.
+- **`POST /sarm/v1/capabilities`** (§4.7) — ✅ `SarmClient.capabilitiesHandshake`.
 
 ### Known Code Quality Issues
 
@@ -339,13 +360,14 @@ docker-compose up -d
 - Tests (unit, integration, E2E)
 - JSON logging (currently plain-text)
 - SAML2 and OIDC client configuration (only OAuth2 resource server for JWT)
-- Event/Webhook system (SARM spec §7)
+- Event/Webhook system (SARM v0.3 §7 — envelope-only, unidirectional SS→AE)
 - Scheduled tasks (reminders, expirations, cleanup)
 - CI/CD pipeline
 - Registry push step for multi-node Swarm
 - Readiness vs liveness healthcheck separation
 - Makefile with deploy/scale/logs targets
-- SARM spec `GET /sarm/v1/ScopeItems` and `POST /sarm/v1/Decisions` controllers
+- SARM v0.3 producer/consumer controllers: `GET /sarm/v1/ScopeItems`, `GET /sarm/v1/ScopeItems/{id}`, `POST /sarm/v1/Decisions`, `GET /sarm/v1/Intercept/check`, `POST /sarm/v1/capabilities`
+- SARM v0.3 Capability Exchange (§4.7) and optional message signing (§11.6)
 - Real source system integration (Grouper, midPoint, COmanage)
 - Email/notification infrastructure
 
@@ -401,11 +423,34 @@ public String showBulkForm(Model model, Authentication principal) {
 
 ## SARM Specification References
 
-Key sections of the SARM spec to reference:
+**Authoritative spec file: `SARM_Specification_Draft_v0.3.txt`** (Working Draft v0.3, June 2026). The older `SARM_Specification_Draft_v0.1.txt` is retained for history only and MUST NOT be used for new work. Key sections of v0.3:
 
-- **§3 Data Model**: ScopeItem, Decision resource schemas
-- **§4 Scope Discovery API**: How Source Systems expose attestation scope
-- **§5 Decision Notification API**: How AE records decisions
-- **§6 Intercept Check API**: Critical for IdP integration
-- **§7 Event/Webhook Schema**: Outbound notifications
-- **§11 Security Considerations**: AuthN/AuthZ, fail-open requirements
+- **§1.4 Minimal Wire Surface**: A SARM message carries only what the receiver must act on. No campaign refs, no subject classification, no internal workflow state on the wire.
+- **§3 Data Model**: ScopeItem (§3.3) and Decision (§3.4) resource schemas. Every resource has `schemas`, `id`, `meta` (§3.1–§3.2). Identifiers are opaque (§3.1.1).
+- **§4 Discovery API**: `GET /sarm/v1/ScopeItems` (list, SCIM `ListResponse`), `GET /sarm/v1/ScopeItems/{id}` (single, conditional GET via `If-None-Match`), conformance levels (§4.6), and **Capability Exchange** `POST /sarm/v1/capabilities` (§4.7).
+- **§5 Decision Notification API**: `POST /sarm/v1/Decisions` (single or SCIM `BulkRequest`). Response codes 201/200/202/409/400 and idempotency keyed on Decision `id` (§5.4). Decision-value validation against declared `decisionOptions` (§5.5).
+- **§6 Intercept Check API**: `GET /sarm/v1/Intercept/check` — verdict-only response (`action` + optional `redirectUrl`/`message`), p99 < 500ms, fail-open, cacheable.
+- **§7 Event/Webhook Schema**: envelope-only, no vocabulary, unidirectional SS→AE, at-least-once, event `id` as idempotency key.
+- **§8 / §11 Security**: all endpoints authenticated + TLS 1.2+; mechanism unspecified (bearer/mTLS by agreement). Fail-open (§11.4), body-authoritative responses (§10), optional message signing (§11.6).
+
+### v0.3 Compliance Notes (wire model vs. internal model)
+
+ARMS's internal JPA entities are richer than the SARM wire model; that is fine, but the **`/sarm/v1/**` endpoints must emit/accept only the v0.3 wire shapes**:
+
+- **Decisions carry NO campaign reference** on the wire (§3.4). `Decision.campaignId` / `DecisionRequest.campaignId` are internal-only and MUST NOT appear in `/sarm/v1/Decisions` payloads.
+- **No fixed decision vocabulary.** SARM does not define `approve`/`revoke`/etc. `decisionOptions` is an ordered array of `{value, label}` objects owned per-item by the Source System (§3.3.1). The internal `DecisionStatus` enum is an AE convenience/default only — the SS declares valid values, the AE MUST present only those and MUST NOT submit an undeclared value.
+- **No core subject classification.** SARM core has no `subjectType`/`kind` field (§4.4, §9). `ScopeItem.subjectType` is internal; classification on the wire goes in `contextData` or an extension schema.
+- **Resources need `schemas` + `meta`** envelopes on the wire (`urn:ietf:params:sarm:schemas:core:1.0:ScopeItem`, etc.). `meta.version` is an HTTP ETag usable for conditional GET.
+- **Errors on `/sarm/v1/**` use the SCIM-style Error object** `{schemas:[...Error], status, scimType, detail}` (§10), NOT the ARMS `{status, error, detail}` shape used by `/arms/api/v1/**`.
+- **Content-Type** for Scope Discovery responses is `application/scim+json` (§4.3).
+
+### Known v0.3 gaps in the current implementation
+
+ARMS is the **Attestation Engine**, so it consumes the Source System's `/sarm/v1/ScopeItems` and `/sarm/v1/Decisions` (client role) and exposes `/sarm/v1/Intercept/check` + an event webhook. Status:
+
+- ✅ **Intercept Check** (§6) migrated to the v0.3 verdict shape (`SarmInterceptController`, `InterceptService.checkInterceptVerdict`). Reconciles multiple campaigns to the most restrictive action; fail-open; cacheable.
+- ✅ **Scope discovery client** (§4) and **capabilities handshake** (§4.7) via `SarmClient`.
+- ✅ **Decision notification client** (§5): `SarmClient.sendDecision` + wire DTO `SarmDecision` (no `campaignId`), dispatched from both `CampaignService.recordDecision`/`bulkAttest` and `DecisionService.recordDecision` via `ConnectorService.dispatchDecision`. Fail-soft; outcome recorded as a `RemediationDispatch`.
+- ❌ **Event/webhook receiver** (§7) inbound handling (`remediation.confirmed`, `scope.discovered`) not implemented.
+- ❌ **Message signing** (§11.6) not implemented; `SarmSourceConnector` stores `acceptedEvents`/`conformanceLevel`/handshake fields that align with §4.7.
+- Event/webhook envelope (§7) inbound handling (`remediation.confirmed`, `scope.discovered`) is not implemented.

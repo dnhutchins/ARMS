@@ -11,7 +11,7 @@
         <span class="arms-breadcrumb-sep">/</span>
         <a th:href="@{/campaigns/{id}(id=${run.campaign.id})}" th:text="${run.campaign.name}">Campaign</a>
         <span class="arms-breadcrumb-sep">/</span>
-        <a th:href="@{/campaigns/runs/{id}(id=${run.id})}">Run #<span th:text="${run.runNumber}">1</span></a>
+        <a th:href="@{/campaigns/{id}/runs/{runId}(id=${campaignId}, runId=${run.id})}">Run #<span th:text="${run.runNumber}">1</span></a>
         <span class="arms-breadcrumb-sep">/</span>
         <span class="arms-breadcrumb-current">Start Run</span>
     </div>
@@ -22,13 +22,14 @@
         </div>
         <div class="arms-card-body">
             <p>Are you sure you want to start run <strong th:text="${run.name}">Run Name</strong>?
-               This will activate the run and begin scope item discovery from the connected source system.</p>
+               This will activate the run and begin the communication/intercept cycle.
+               Scope items are managed at the campaign level and will be included in this run.</p>
             <form th:action="@{/campaigns/{id}/runs/{runId}/start(id=${campaignId}, runId=${run.id})}" method="post">
                 <button class="btn-arms btn-arms-orange" type="submit">
                     <i class="bi bi-play-circle"></i> Start Run
                 </button>
                 <a class="btn-arms btn-arms-outline"
-                   th:href="@{/campaigns/runs/{id}(id=${run.id})}">Cancel</a>
+                   th:href="@{/campaigns/{id}/runs/{runId}(id=${campaignId}, runId=${run.id})}">Cancel</a>
             </form>
         </div>
     </div>

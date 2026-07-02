@@ -2,6 +2,7 @@ package edu.virginia.arms.service;
 
 import edu.virginia.arms.dto.response.SarmCapabilitiesRequest;
 import edu.virginia.arms.dto.response.SarmCapabilitiesResponse;
+import edu.virginia.arms.dto.response.SarmDecision;
 import edu.virginia.arms.dto.response.SarmScopeItem;
 import edu.virginia.arms.dto.response.SarmScopeItemListResponse;
 import lombok.extern.slf4j.Slf4j;
@@ -10,6 +11,7 @@ import org.springframework.boot.web.client.RestTemplateBuilder;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.http.client.ClientHttpRequestFactory;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
@@ -168,5 +170,82 @@ public class SarmClient {
         log.info("SARM scope discovery: totalResults={}, returned={}",
                 response.getTotalResults(), response.getResources() != null ? response.getResources().size() : 0);
         return response;
+    }
+
+    // ==================== Decision Notification (§5) ====================
+
+    /**
+     * Outcome of pushing a Decision to a Source System, interpreted per §5.4.
+     * The body is authoritative (§10); {@code status} is a hint.
+     */
+    public record DecisionAck(int status, SarmDecision body) {
+        /** 201: recorded synchronously; AE marks the item complete. */
+        public boolean recorded() { return status == 201; }
+        /** 200: idempotent replay; already recorded. */
+        public boolean replayed() { return status == 200; }
+        /** 202: accepted, acted on asynchronously; await a completion event. */
+        public boolean async() { return status == 202; }
+        /** 409: conflict; terminal until the request changes (do NOT blindly retry). */
+        public boolean conflict() { return status == 409; }
+        /** Whether the SS acknowledged the decision (2xx). */
+        public boolean accepted() { return status >= 200 && status < 300; }
+    }
+
+    /**
+     * Notify a Source System of a single recorded Decision (§5).
+     * POST {baseUrl}/sarm/v1/Decisions
+     *
+     * Idempotency is keyed on the Decision "id" (§5.4): a retry MUST reuse the
+     * same id so the SS can recognize it and respond 200 rather than duplicating.
+     *
+     * @param baseUrl     the source system's base URL (without path)
+     * @param decision    the wire-format Decision (MUST carry no campaign ref)
+     * @param bearerToken bearer token for authentication (may be null)
+     * @return the acknowledgement, interpreted per §5.4
+     */
+    public DecisionAck sendDecision(String baseUrl, SarmDecision decision, String bearerToken) {
+        String url = baseUrl + "/sarm/v1/Decisions";
+        if (decision.getSchemas() == null || decision.getSchemas().isEmpty()) {
+            decision.setSchemas(List.of(SarmDecision.SCHEMA));
+        }
+        log.info("SARM decision notification: POST {} (scopeItemId={}, decision={})",
+                url, decision.getScopeItemId(), decision.getDecision());
+
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        headers.setAccept(List.of(MediaType.APPLICATION_JSON));
+        if (bearerToken != null && !bearerToken.isBlank()) {
+            headers.set("Authorization", "Bearer " + bearerToken);
+        }
+
+        HttpEntity<SarmDecision> httpEntity = new HttpEntity<>(decision, headers);
+
+        ResponseEntity<SarmDecision> response;
+        try {
+            response = restTemplate.exchange(
+                    url,
+                    org.springframework.http.HttpMethod.POST,
+                    httpEntity,
+                    SarmDecision.class
+            );
+        } catch (org.springframework.web.client.HttpStatusCodeException e) {
+            // 4xx/5xx carry meaning in §5.4 (e.g. 409 conflict, 400 undeclared value).
+            // The body is authoritative (§10); surface the status rather than throwing.
+            int errStatus = e.getStatusCode().value();
+            SarmDecision body = null;
+            try {
+                body = e.getResponseBodyAs(SarmDecision.class);
+            } catch (Exception ignored) {
+                // Non-SARM body (transport/infrastructure) — leave body null (§10).
+            }
+            log.warn("SARM decision notification error: status={} (scopeItemId={})",
+                    errStatus, decision.getScopeItemId());
+            return new DecisionAck(errStatus, body);
+        }
+
+        int status = response.getStatusCode().value();
+        log.info("SARM decision notification result: status={} (scopeItemId={})",
+                status, decision.getScopeItemId());
+        return new DecisionAck(status, response.getBody());
     }
 }

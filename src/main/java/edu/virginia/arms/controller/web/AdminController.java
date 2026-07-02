@@ -73,12 +73,15 @@ public class AdminController {
     public String runReport(@PathVariable UUID id, Model model) {
         CampaignRun run = campaignRunRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("CampaignRun", id.toString()));
+        UUID campaignId = run.getCampaign().getId();
 
-        long totalItems = scopeItemRepository.countByCampaignRunId(id);
-        long pendingItems = scopeItemRepository.countPendingByRunId(id);
-        long decidedItems = scopeItemRepository.countDecidedByRunId(id);
+        // Scope items are at the campaign level, not the run level
+        long totalItems = scopeItemRepository.countByCampaignId(campaignId);
+        long pendingItems = scopeItemRepository.findByCampaignIdAndStatus(campaignId, "pending", Pageable.unpaged()).getTotalElements();
+        long decidedItems = scopeItemRepository.findByCampaignIdAndStatus(campaignId, "decided", Pageable.unpaged()).getTotalElements();
 
         model.addAttribute("run", run);
+        model.addAttribute("campaignId", campaignId);
         model.addAttribute("totalItems", totalItems);
         model.addAttribute("pendingItems", pendingItems);
         model.addAttribute("decidedItems", decidedItems);
