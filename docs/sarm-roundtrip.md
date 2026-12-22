@@ -55,8 +55,7 @@ The bridge never re-lists a decided item, so the script only passes on a fresh s
 
 ## Open decisions
 
-- **`redeploy_with_grace.sh` deletes the database volume on every deploy**, although its comment says the data is kept. For a system that holds attestation evidence, that should be opt-in.
-- **`secrets/*.txt` is committed to a public repository**, including a guessable `intercept_token`. Rotate anything used outside a laptop, and stop committing these files.
+- **Rotate the old secrets.** `secrets/*.txt` is no longer in git and deployments generate their own, but the old values are still in the repository's history. Rotate anything that was deployed with them.
 - Connector names stay taken after deletion (the unique index covers soft-deleted rows).
 
 ## Findings for the SARM repository

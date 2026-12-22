@@ -46,6 +46,10 @@ arms:
   # channel declared to Source Systems (§4.7). When blank, redirects fall back to the
   # request URL and no return channel is declared, so every source stays synchronous.
   base-url: ${ARMS_BASE_URL:}
+  admin:
+    # Password for the admin account created when the user table is empty. Blank: "admin"
+    # in the dev profile, a generated one (logged once) anywhere else.
+    password: ${ARMS_ADMIN_PASSWORD:}
   intercept:
     # Bearer token trusted IdPs present to GET /sarm/v1/Intercept/check (§11.3).
     # Blank refuses every call; IdPs fail open.

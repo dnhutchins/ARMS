@@ -63,16 +63,11 @@ export DB_PASSWORD=arms
 > **IMPORTANT:** Always use `redeploy_with_grace.sh` for Swarm deploys. Never run `docker stack deploy` directly after `docker build` — the old container may still be holding ports or DB connections, causing a 500 on startup.
 
 ```bash
-# Build and deploy (handles cleanup automatically)
+# Build and deploy, keeping the database
 ./redeploy_with_grace.sh
 
-# Manual equivalent (if script is unavailable):
-docker build -t arms:latest .
-docker stack rm arms
-sleep 25
-docker volume rm arms_postgres_data arms_redis_data
-sleep 10
-docker stack deploy -c docker-compose-swarm.yml arms
+# Start over with an empty database (asks first; deletes all evidence)
+./redeploy_with_grace.sh --reset
 
 # Scale
 docker service scale arms_arms=3

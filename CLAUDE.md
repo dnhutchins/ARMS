@@ -250,18 +250,24 @@ Testcontainers must be 1.21.x or newer: Docker 29 rejects the API version older 
 The Swarm compose includes **Redis** as a caching layer for the Intercept Check API.
 
 ```bash
-# The correct way to build and redeploy to Swarm:
+# Build and redeploy, keeping the database and cache:
 ./redeploy_with_grace.sh
-# This: builds image → removes stack → waits for cleanup → removes volumes → deploys fresh
+# This: creates missing secrets → builds image → removes stack → waits for its containers → deploys
+
+# Start over with an empty database (asks for confirmation; DELETES all evidence):
+./redeploy_with_grace.sh --reset
 
 # Manual equivalent (if script is unavailable):
+./init_secrets.sh
 docker build -t arms:latest .
 docker stack rm arms
 sleep 25
-docker volume rm arms_postgres_data arms_redis_data
-sleep 10
 docker stack deploy -c docker-compose-swarm.yml arms
 ```
+
+**Never delete `arms_postgres_data` as part of a routine deploy.** It holds the attestation evidence. Only `--reset` does that, and only when asked.
+
+**Secrets** live in `./secrets/*.txt`, are not in git, and are created by `./init_secrets.sh` (random values; existing files are never changed). See `secrets/README.md`. In any profile but `dev`, `startup.sh` refuses to start on the old committed defaults. The `admin` account's first password is the `admin_password` secret, not `admin`.
 
 ### Docker Compose (local dev only)
 
@@ -289,8 +295,9 @@ docker-compose up -d
 | **Dockerfile** | Production-ready | Multi-stage build, JRE runtime, non-root user, HEALTHCHECK, `*.jar` glob |
 | **docker-compose.yml** | Local dev ready | PostgreSQL + app, healthcheck, depends_on |
 | **docker-compose-swarm.yml** | Ready | Secrets, configs, rolling updates, Redis cache, DB_PORT/DB_NAME |
-| **startup.sh** | Ready | Bridges Swarm file-secrets to env vars, includes JVM container flags |
-| **redeploy_with_grace.sh** | **REQUIRED** | Use for ALL Swarm deploys — handles stack removal + volume cleanup |
+| **startup.sh** | Ready | Bridges Swarm file-secrets to env vars, includes JVM container flags; refuses the old committed default secrets outside `dev` |
+| **init_secrets.sh** | Ready | Creates missing `secrets/*.txt` with random values; never overwrites |
+| **redeploy_with_grace.sh** | **REQUIRED** | Use for ALL Swarm deploys — removes the stack, waits, redeploys; keeps data unless `--reset`. Verified on a single-node swarm 2026-12-21 (prod profile, data kept across a redeploy). |
 | **Flyway migrations** | migrations through V14 | `V1__Create_base_tables.sql` (consolidated) plus incremental V6–V12; V10 adds `arms_sarm_events` for the §7 event webhook; V12 adds `reported_last_sync` to `arms_scope_items`; V13 closes the SARM round-trip (certifier identifiers, per-campaign item ids, event tokens); V14 backfills V13's columns for older rows. Never edit an applied migration: add a new one. |
 | **Entity mappings** | Fixed | Decision, CommunicationLog, RemediationDispatch, Connector, User extend BaseEntity. AuditLog standalone. |
 | **Tests** | 41 passing | `SarmClientTest`, `DecisionServiceTest`, `InterceptServiceTest`, `SarmEventServiceTest`, `SarmEventControllerTest` (unit); `SarmRoundTripIntegrationTest` (Testcontainers + WireMock; needs Docker). Tests log to the console only (`src/test/resources/logback-test.xml`). |
@@ -347,7 +354,8 @@ ARMS is the **Attestation Engine**. It calls the Source System's `/capabilities`
 - `UserService` is a `@Configuration` class that mixes security beans with CRUD.
 - `ConnectorService` is over 1,300 lines and covers four connector types.
 - Two connector APIs exist: `/arms/api/v1/connectors` (JWT) and `/api/v1/connectors` (web session).
-- `secrets/*.txt` holds weak defaults and is committed.
+- The old default secrets are still in git history. Anything deployed with them must be rotated.
+- `configs/application-prod.yaml` (mounted by Swarm) and `src/main/resources/application-prod.yaml` have drifted (`ddl-auto`, Flyway `out-of-order`). Both are loaded; the mounted one wins.
 
 ### What's NOT Done Yet
 
@@ -365,9 +373,7 @@ docker-compose up -d
 # Swarm deploy (requires `docker swarm init` first)
 # ALWAYS use the redeploy script — never raw docker stack deploy after docker build:
 ./redeploy_with_grace.sh
-# Manual equivalent:
-# docker stack rm arms && sleep 25 && docker volume rm arms_postgres_data arms_redis_data && sleep 10
-# docker stack deploy -c docker-compose-swarm.yml arms
+# Add --reset only to start over with an empty database.
 # Swarm stack includes: Redis (cache), PostgreSQL, ARMS app (1 replica, 512MB limit)
 ```
 
