@@ -61,6 +61,7 @@ public class CampaignController {
     private final ScopeItemRepository scopeItemRepository;
     private final DecisionRepository decisionRepository;
     private final ConnectorService connectorService;
+    private final edu.virginia.arms.repository.CommunicationLogRepository communicationLogRepository;
 
     /**
      * List all active campaigns.
@@ -194,6 +195,8 @@ public class CampaignController {
 
         model.addAttribute("campaign", campaign);
         model.addAttribute("runConfig", runConfig);
+        model.addAttribute("decisionValues", campaignService.decisionValues(id));
+        model.addAttribute("sendsMail", campaignService.sendsMail(id));
         model.addAttribute("pageTitle", "Create Run for " + campaign.getName());
         return "run-form";
     }
@@ -300,6 +303,7 @@ public class CampaignController {
         model.addAttribute("runId", runId);
         model.addAttribute("state", run.getState());
         model.addAttribute("run", run);
+        model.addAttribute("messages", communicationLogRepository.findByCampaignRunId(runId));
         model.addAttribute("runs", java.util.List.of(run));
         model.addAttribute("items", items);
         model.addAttribute("totalPages", items.getTotalPages());

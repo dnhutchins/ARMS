@@ -132,6 +132,32 @@ public class CampaignRun extends BaseEntity {
     private Boolean includeSubordinateOrgs = false;
 
     /**
+     * Whether the scheduler opens this run on its start date and closes it after its end
+     * date. Without it the run is opened and closed by hand.
+     */
+    @Column(name = "auto_schedule", nullable = false)
+    @Builder.Default
+    private Boolean autoSchedule = true;
+
+    /**
+     * Decision recorded at close for items nobody decided. One of the Source System's own
+     * option values (§3.3.1): ARMS has no vocabulary of its own. Null leaves them undecided.
+     */
+    @Column(name = "default_decision_value", length = 255)
+    private String defaultDecisionValue;
+
+    /** When certifiers were told the run had opened. Null until that mail has been attempted. */
+    @Column(name = "launch_notified_at")
+    private Instant launchNotifiedAt;
+
+    @Column(name = "last_reminder_at")
+    private Instant lastReminderAt;
+
+    @Column(name = "reminders_sent", nullable = false)
+    @Builder.Default
+    private Integer remindersSent = 0;
+
+    /**
      * State machine: pending, active, closed, archived
      */
     @Column(name = "state", nullable = false, length = 20)
@@ -186,6 +212,8 @@ public class CampaignRun extends BaseEntity {
         if (reminderIntervalDays == null) reminderIntervalDays = 7;
         if (maxReminders == null) maxReminders = 3;
         if (autoAssign == null) autoAssign = false;
+        if (autoSchedule == null) autoSchedule = true;
+        if (remindersSent == null) remindersSent = 0;
         if (includeSubordinateOrgs == null) includeSubordinateOrgs = false;
     }
 }

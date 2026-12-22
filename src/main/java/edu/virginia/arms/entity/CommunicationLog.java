@@ -32,6 +32,10 @@ public class CommunicationLog extends BaseEntity {
     @Column(name = "scope_item_id")
     private UUID scopeItemId;
 
+    /** The run the message was about, when it covered a run and not one item. */
+    @Column(name = "campaign_run_id")
+    private UUID campaignRunId;
+
     /**
      * Type of communication: email, notification, intercept, sms, webhook
      */

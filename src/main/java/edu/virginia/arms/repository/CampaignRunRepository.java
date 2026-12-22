@@ -35,6 +35,23 @@ public interface CampaignRunRepository extends JpaRepository<CampaignRun, UUID> 
             nativeQuery = true)
     int refreshDecidedCount(@Param("runId") UUID runId);
 
+    String LIVE_CAMPAIGN = "cr.deletedAt IS NULL AND cr.campaign.active = true AND cr.campaign.deletedAt IS NULL";
+
+    /** Pending runs the scheduler should open: scheduled, with a start date that has arrived. */
+    @Query("SELECT cr FROM CampaignRun cr WHERE cr.state = 'pending' AND cr.autoSchedule = true "
+            + "AND cr.startDate IS NOT NULL AND cr.startDate <= :today AND " + LIVE_CAMPAIGN
+            + " ORDER BY cr.startDate ASC, cr.createdAt ASC")
+    List<CampaignRun> findDueToOpen(@Param("today") java.time.LocalDate today);
+
+    /** Active runs the scheduler should close: scheduled, with an end date that has passed. */
+    @Query("SELECT cr FROM CampaignRun cr WHERE cr.state = 'active' AND cr.autoSchedule = true "
+            + "AND cr.endDate IS NOT NULL AND cr.endDate < :today AND cr.deletedAt IS NULL")
+    List<CampaignRun> findDueToClose(@Param("today") java.time.LocalDate today);
+
+    /** Every open run, for launch notices and reminders. */
+    @Query("SELECT cr FROM CampaignRun cr WHERE cr.state = 'active' AND " + LIVE_CAMPAIGN)
+    List<CampaignRun> findAllActive();
+
     @Query("SELECT COUNT(cr) FROM CampaignRun cr WHERE cr.campaign.id = :campaignId AND cr.state = 'active' AND cr.deletedAt IS NULL")
     long countActiveRunsByCampaignId(@Param("campaignId") UUID campaignId);
 

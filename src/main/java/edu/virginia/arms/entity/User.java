@@ -55,6 +55,13 @@ public class User extends BaseEntity {
     @Column(name = "sarm_identifier", length = 255)
     private String sarmIdentifier;
 
+    /**
+     * The identity provider (auth-source connector) this user signs in through, or null for
+     * a local-password account. Set at first single sign-on, or by an administrator.
+     */
+    @Column(name = "auth_source_id")
+    private UUID authSourceId;
+
     @Column(name = "display_name", length = 255)
     @NotBlank(message = "Display name is required")
     private String displayName;

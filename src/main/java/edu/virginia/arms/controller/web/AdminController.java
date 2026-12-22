@@ -37,6 +37,7 @@ public class AdminController {
     private final DecisionRepository decisionRepository;
     private final ConnectorRepository connectorRepository;
     private final AuditService auditService;
+    private final edu.virginia.arms.repository.CommunicationLogRepository communicationLogRepository;
 
     /**
      * Campaign list page.
@@ -85,6 +86,7 @@ public class AdminController {
         model.addAttribute("totalItems", totalItems);
         model.addAttribute("pendingItems", pendingItems);
         model.addAttribute("decidedItems", decidedItems);
+        model.addAttribute("messages", communicationLogRepository.findByCampaignRunId(run.getId()));
         model.addAttribute("pageTitle", "Run Report: " + run.getName());
         return "admin/run-report";
     }

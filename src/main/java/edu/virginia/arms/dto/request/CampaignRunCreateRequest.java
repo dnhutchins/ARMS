@@ -32,4 +32,8 @@ public class CampaignRunCreateRequest {
     private Boolean includeSubordinateOrgs;
 
     private String emailTemplate;
+    /** Open on the start date and close after the end date without anyone pressing a button. */
+    private Boolean autoSchedule = true;
+    /** Decision recorded at close for undecided items; one of the source's option values. */
+    private String defaultDecisionValue;
 }

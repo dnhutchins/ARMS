@@ -58,7 +58,7 @@
                     <div class="col-md-4 d-flex align-items-end">
                         <div class="form-check">
                             <input class="form-check-input" type="checkbox" id="smtpTls" th:field="*{smtpTls}"/>
-                            <label class="form-check-label" for="smtpTls">Enable TLS</label>
+                            <label class="form-check-label" for="smtpTls">Require STARTTLS</label>
                         </div>
                     </div>
                 </div>
@@ -88,7 +88,8 @@
                     <div class="col-md-6">
                         <label for="passwordEncrypted" class="form-label">Password</label>
                         <input type="password" class="form-control" id="passwordEncrypted"
-                               th:field="*{passwordEncrypted}" placeholder="smtp-password"/>
+                               name="passwordEncrypted" autocomplete="new-password"
+                               th:placeholder="${connectorId != null} ? 'Leave blank to keep the current password' : 'smtp-password'"/>
                     </div>
                 </div>
 

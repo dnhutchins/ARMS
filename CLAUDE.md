@@ -21,7 +21,7 @@ When generating code or making architectural decisions, use this conservative, T
 - **Web**: Spring MVC (server-side templates) OR Spring WebFlux
 - **Templates**: Thymeleaf
 - **JS layer**: Minimal — plain JS or HTMX for interactivity
-- **Auth**: SAML2, OIDC, OAuth2 resource server (JWT), and local form-login auth
+- **Auth**: SAML2, OIDC, OAuth2 resource server (JWT), and local form-login auth (all four implemented; OpenSAML comes from the Shibboleth Maven repository, declared in `pom.xml`)
 - **Authorization**: Spring Security with custom authentication filter for Shib attributes
 - **Background**: Spring @Scheduled + ApplicationEventPublisher for async work
 - **HTTP client**: Spring WebClient (preferred) or RestTemplate
@@ -237,8 +237,10 @@ mvn test -Dtest=*IntegrationTest
 # Run integration tests with Testcontainers (full stack)
 mvn spring-boot:test-run
 
-# SARM round trip against the real bridge (needs ../SARM cloned; resets with down -v)
-cd demo && docker compose up --build -d && python3 round_trip.py
+# Demo stack checks (needs ../SARM cloned; resets with down -v). Run in this order:
+# schedule_check.py leaves the bridge's items for round_trip.py, which uses them up.
+cd demo && docker compose up --build -d
+python3 schedule_check.py && python3 round_trip.py && docker compose run --rm sso-check
 ```
 
 Testcontainers must be 1.21.x or newer: Docker 29 rejects the API version older releases use.
@@ -283,14 +285,14 @@ docker-compose up -d
 
 > Last updated: 2026-12-22. This section documents the current state so future sessions don't need to re-explore.
 
-> `main` compiles, passes `mvn test` (46 tests, including the Testcontainers integration test), and passes the demo round trip against the SARM bridge; CI checks both. See [`docs/sarm-roundtrip.md`](docs/sarm-roundtrip.md) for behavior, open decisions and what was left out, and [`docs/sarm-upstream-issues.md`](docs/sarm-upstream-issues.md) for issues to file against the SARM repository.
+> `main` compiles, passes `mvn test` (69 tests, including the Testcontainers integration test), and passes the demo checks (SARM round trip against the bridge, scheduler and mail against Mailpit, SAML and OIDC sign-in against Keycloak); CI runs all of them. See [`docs/sarm-roundtrip.md`](docs/sarm-roundtrip.md) for behavior, open decisions and what was left out, and [`docs/sarm-upstream-issues.md`](docs/sarm-upstream-issues.md) for issues to file against the SARM repository.
 
 ### Implementation Summary
 
 | Area | Status | Details |
 |------|--------|---------|
-| **Java sources** | 70 files, compiles clean | 9 entities + 2 supporting (BaseEntity, BaseEntityListener), 9 repos, 8 services, 17 controllers (4 API + 13 web) |
-| **Thymeleaf templates** | 27 templates | All documented UI routes covered |
+| **Java sources** | 125 files, compiles clean | Entities, repositories, services (`service/mail` for SMTP), API and web controllers, `security/sso` for single sign-on |
+| **Thymeleaf templates** | 42 templates | All documented UI routes covered; `templates/mail` holds the two email templates |
 | **Enum types** | 9 enums | CampaignType, CertifierStrategy, DecisionStatus, DefaultAction, InterceptBehavior, NotificationChannel, SubjectType, UserRole, AuditAction |
 | **Dockerfile** | Production-ready | Multi-stage build, JRE runtime, non-root user, HEALTHCHECK, `*.jar` glob |
 | **docker-compose.yml** | Local dev ready | PostgreSQL + app, healthcheck, depends_on |
@@ -298,12 +300,12 @@ docker-compose up -d
 | **startup.sh** | Ready | Bridges Swarm file-secrets to env vars, includes JVM container flags; refuses the old committed default secrets outside `dev` |
 | **init_secrets.sh** | Ready | Creates missing `secrets/*.txt` with random values; never overwrites |
 | **redeploy_with_grace.sh** | **REQUIRED** | Use for ALL Swarm deploys — removes the stack, waits, redeploys; keeps data unless `--reset`. Verified on a single-node swarm 2026-12-21 (prod profile, data kept across a redeploy). |
-| **Flyway migrations** | migrations through V14 | `V1__Create_base_tables.sql` (consolidated) plus incremental V6–V12; V10 adds `arms_sarm_events` for the §7 event webhook; V12 adds `reported_last_sync` to `arms_scope_items`; V13 closes the SARM round-trip (certifier identifiers, per-campaign item ids, event tokens); V14 backfills V13's columns for older rows. Never edit an applied migration: add a new one. |
+| **Flyway migrations** | migrations through V15 | `V1__Create_base_tables.sql` (consolidated) plus incremental V6–V12; V10 adds `arms_sarm_events` for the §7 event webhook; V12 adds `reported_last_sync` to `arms_scope_items`; V13 closes the SARM round-trip (certifier identifiers, per-campaign item ids, event tokens); V14 backfills V13's columns for older rows; V15 adds single sign-on, scheduling and mail columns and the `shedlock` table. Never edit an applied migration: add a new one. |
 | **Entity mappings** | Fixed | Decision, CommunicationLog, RemediationDispatch, Connector, User extend BaseEntity. AuditLog standalone. |
-| **Tests** | 46 passing | `SarmClientTest`, `DecisionServiceTest`, `InterceptServiceTest`, `SarmEventServiceTest`, `SarmEventControllerTest`, `ConnectivityProbeTest` (unit); `SarmRoundTripIntegrationTest` (Testcontainers + WireMock; needs Docker). Tests log to the console only (`src/test/resources/logback-test.xml`). |
+| **Tests** | 69 passing | `SarmClientTest`, `DecisionServiceTest`, `InterceptServiceTest`, `SarmEventServiceTest`, `SarmEventControllerTest`, `ConnectivityProbeTest`, `SsoUserServiceTest`, `RunLifecycleServiceTest` (unit); `SarmRoundTripIntegrationTest` (Testcontainers + WireMock + GreenMail; needs Docker). Tests log to the console only (`src/test/resources/logback-test.xml`). |
 | **Logging** | JSON outside `dev` | Console is one JSON object per line (logstash-logback-encoder) in every profile but `dev`, which stays readable text. File appenders are unchanged. |
 | **Health checks** | Liveness + readiness | `/actuator/health/liveness` (the Docker HEALTHCHECK) and `/actuator/health/readiness` (includes the database). Both public. |
-| **CI** | GitHub Actions | `.github/workflows/ci.yml`: `mvn test`, and the demo round trip against the SARM bridge at a pinned commit. |
+| **CI** | GitHub Actions | `.github/workflows/ci.yml`: `mvn test`, and the demo stack: scheduler and mail check, round trip against the SARM bridge at a pinned commit, SAML and OIDC sign-in against Keycloak. |
 | **Caching** | Redis-backed | `CacheService` with TTL-based caching for Intercept Check API. Disabled in dev profile. |
 
 ### Blockers — RESOLVED
@@ -351,6 +353,23 @@ ARMS is the **Attestation Engine**. It calls the Source System's `/capabilities`
 | Completion events | `SarmEventService` | Matched within the sending connector. Unmatched ones are retried on a schedule. |
 | Who sees which items | `ScopeItemRepository.findPendingForCertifier` | Shared by the certifier pages and the Intercept Check. Needs an active run. |
 
+### Single sign-on, scheduler and mail: how they work
+
+Operator guide: [`docs/sso-scheduler-mail.md`](docs/sso-scheduler-mail.md).
+
+| Concern | Where | Rule |
+|---|---|---|
+| Providers | `SsoRegistrations` | Built from active auth-source connectors; the registration id is the connector's UUID. Not Spring Boot `spring.security.oauth2/saml2` properties. |
+| Who may sign in | `SsoUserService.resolve` | All linking and provisioning rules are here. A local ADMIN is never linked automatically; a deleted username is never reused. |
+| Session principal | `SsoLoginSuccessHandler` | Swaps the IdP principal for the same `UserDetails` token the form login makes, so the Auth Principal Pattern below still holds. |
+| SP key pair | `arms.saml.sp.*` | PEM files from secrets (`saml_sp_key`, `saml_sp_cert`). Optional; without it requests are unsigned. |
+| Scheduling | `RunLifecycleService.runOnce(Clock)` | One idempotent pass, not transactional, each run on its own. `RunScheduler` is only the timer. Tests call `runOnce` with a fixed clock and set `arms.scheduler.enabled=false`. |
+| Replicas | `SchedulerConfig` | Every `@Scheduled` method needs `@SchedulerLock`, or each replica runs it. |
+| Default decision at close | `RunLifecycleService.close` | A Source System option value, recorded through `DecisionService.recordDecision` as `arms-system` (reserved username), channel `default_action`. |
+| Mail | `CampaignMailer` | One message per certifier per occasion; every attempt is a `CommunicationLog` row (`sent` / `failed` / `skipped`). |
+
+Native queries: write `CAST(x AS jsonb)`, not `x::jsonb`. Spring Data reads `:jsonb` as a parameter.
+
 ### Known Code Quality Issues
 
 - `UserService` is a `@Configuration` class that mixes security beans with CRUD.
@@ -363,7 +382,7 @@ ARMS is the **Attestation Engine**. It calls the Source System's `/capabilities`
 
 See "Left out of the POC" in [`docs/sarm-roundtrip.md`](docs/sarm-roundtrip.md). Also: registry push.
 
-Run settings that nothing reads yet (certifier strategy, remediation policy, default action, email template, auto-assign, subordinate orgs, reminders) are no longer shown on the run form or run pages. Their columns remain. Put a field back on the form only together with the code that acts on it.
+Run settings that nothing reads yet (certifier strategy, remediation policy, default action, email template, auto-assign, subordinate orgs) are not shown on the run form or run pages. Their columns remain. Put a field back on the form only together with the code that acts on it. The reminder settings are read now, by the scheduler.
 
 The email, certifier-source and auth-source connector "Test" buttons check reachability only (`ConnectivityProbe`): SMTP greeting, TCP connect, or a 2xx from the metadata/discovery URL. They record `reachable`, not `connected`, because they do not log in.
 
@@ -393,7 +412,7 @@ The app has **five** Spring Security filter chains with **different** requiremen
 | 1 | SARM events | `/sarm/v1/events` | Token ARMS issued to that source | `SarmPeer` |
 | 2 | SARM intercept | `/sarm/v1/Intercept/**` | Shared token, `arms.intercept.token` | `"idp"` |
 | 3 | API | `/arms/api/v1/**`, other `/sarm/v1/**` | JWT Bearer (HMAC-SHA256) | `ArmAuthenticationToken` |
-| 4 | Web UI | `/**` (catch-all) | Form login, CSRF on | `UserDetails` |
+| 4 | Web UI | `/**` (catch-all) | Form login, OIDC or SAML sign-in; CSRF on | `UserDetails` (for all three) |
 
 **Rule: Web UI controllers MUST use `Authentication` (Spring Security's interface), NOT `ArmAuthenticationToken`.**
 

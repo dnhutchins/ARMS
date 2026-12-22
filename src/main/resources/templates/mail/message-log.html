@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="en">
+<body>
+<!-- The mail sent about one run. Included by the run pages. -->
+<div th:fragment="log(messages)" class="arms-card mb-4" th:if="${messages != null and !messages.isEmpty()}">
+    <div class="arms-card-header">
+        <h3 class="arms-card-title"><i class="bi bi-envelope"></i> Email</h3>
+    </div>
+    <div class="arms-card-body" style="padding:0;">
+        <table class="arms-table">
+            <thead>
+            <tr><th>When</th><th>Kind</th><th>To</th><th>Subject</th><th>Result</th></tr>
+            </thead>
+            <tbody>
+            <tr th:each="m : ${messages}">
+                <td th:text="${#temporals.format(m.sentAt.atZone(T(java.time.ZoneId).systemDefault()), 'MMM dd, yyyy HH:mm')}">—</td>
+                <td th:text="${m.templateName}">launch</td>
+                <td th:text="${m.recipient}">someone@example.edu</td>
+                <td th:text="${m.subject}">Subject</td>
+                <td>
+                    <span th:text="${m.status}">sent</span>
+                    <span th:if="${m.errorMessage != null}" class="text-muted" th:text="' — ' + ${m.errorMessage}"></span>
+                </td>
+            </tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+</body>
+</html>

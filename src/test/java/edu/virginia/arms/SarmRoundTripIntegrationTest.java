@@ -6,6 +6,20 @@ import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.verification.LoggedRequest;
 import edu.virginia.arms.dto.request.CampaignCreateRequest;
 import edu.virginia.arms.dto.request.CampaignRunCreateRequest;
+import edu.virginia.arms.dto.request.EmailConnectorCreateRequest;
+import com.icegreen.greenmail.junit5.GreenMailExtension;
+import com.icegreen.greenmail.util.GreenMailUtil;
+import com.icegreen.greenmail.util.ServerSetupTest;
+import jakarta.mail.internet.MimeMessage;
+import org.junit.jupiter.api.extension.RegisterExtension;
+import edu.virginia.arms.repository.CampaignRepository;
+import edu.virginia.arms.repository.CampaignRunRepository;
+import edu.virginia.arms.repository.CommunicationLogRepository;
+import edu.virginia.arms.repository.UserRepository;
+import edu.virginia.arms.service.RunLifecycleService;
+import java.time.Clock;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import edu.virginia.arms.dto.request.SarmConnectorHandshakeRequest;
 import edu.virginia.arms.entity.Campaign;
 import edu.virginia.arms.entity.CampaignRun;
@@ -42,6 +56,7 @@ import java.util.Set;
 import java.util.UUID;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
+import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
@@ -60,7 +75,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /** The whole protocol against a stub Source System, with the real schema, security and pages. */
-@SpringBootTest(properties = {"arms.base-url=https://arms.test", "arms.intercept.token=idp-token"})
+@SpringBootTest(properties = {"arms.base-url=https://arms.test", "arms.intercept.token=idp-token",
+        "arms.scheduler.enabled=false", "arms.scheduler.zone=UTC"}) // the tests make the passes themselves
 @AutoConfigureMockMvc
 @ActiveProfiles("dev")
 @Testcontainers
@@ -72,6 +88,10 @@ class SarmRoundTripIntegrationTest {
 
     static final WireMockServer SOURCE = new WireMockServer(options().dynamicPort());
 
+    @RegisterExtension
+    static final GreenMailExtension MAIL = new GreenMailExtension(ServerSetupTest.SMTP.dynamicPort())
+            .withPerMethodLifecycle(false);
+
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
     @Autowired ConnectorService connectorService;
@@ -80,6 +100,11 @@ class SarmRoundTripIntegrationTest {
     @Autowired ScopeItemRepository scopeItems;
     @Autowired DecisionRepository decisions;
     @Autowired RemediationDispatchRepository dispatches;
+    @Autowired RunLifecycleService lifecycle;
+    @Autowired CampaignRepository campaigns;
+    @Autowired CampaignRunRepository runs;
+    @Autowired UserRepository users;
+    @Autowired CommunicationLogRepository communications;
 
     private Campaign campaign;
     private CampaignRun run;
@@ -277,7 +302,151 @@ class SarmRoundTripIntegrationTest {
         }
     }
 
+    @Test
+    void theSchedulerRunsACampaignFromItsStartDateToItsEndDate() throws Exception {
+        MAIL.purgeEmailFromAllMailboxes();
+        campaignService.closeRun(run.getId());
+        String certifierMail = certifier + "@example.edu";
+        users.findById(certifierUserId).ifPresent(u -> { u.setEmail(certifierMail); users.save(u); });
+        String managerMail = "manager-" + certifier + "@example.edu";
+        userService.createUser("mgr-" + certifier, "Morgan", managerMail, null, "password", Set.of(UserRole.CAMPAIGN_MANAGER));
+
+        EmailConnectorCreateRequest smtp = new EmailConnectorCreateRequest();
+        smtp.setName("Mail " + certifier);
+        smtp.setSmtpHost("127.0.0.1");
+        smtp.setSmtpPort(MAIL.getSmtp().getPort());
+        smtp.setSmtpTls(false);
+        smtp.setFromAddress("arms@example.edu");
+        smtp.setFromName("Access Reviews");
+        smtp.setStatus("ACTIVE");
+        Campaign stored = campaigns.findById(campaign.getId()).orElseThrow();
+        stored.setEmailConnector(connectorService.registerEmailConnector(smtp));
+        campaigns.save(stored);
+
+        LocalDate start = LocalDate.of(2027, 3, 1);
+        CampaignRunCreateRequest config = new CampaignRunCreateRequest();
+        config.setInterceptBehavior(InterceptBehavior.REQUIRE_COMPLETION);
+        config.setStartDate(start);
+        config.setEndDate(start.plusDays(7));
+        config.setReminderIntervalDays(2);
+        config.setMaxReminders(1);
+        config.setDefaultDecisionValue("remove_membership");
+        UUID scheduled = campaignService.startCampaignRun(campaign.getId(), config).getId();
+        int scopeReads = SOURCE.findAll(getRequestedFor(urlPathEqualTo("/sarm/v1/ScopeItems"))).size();
+
+        // The day before: nothing happens.
+        lifecycle.runOnce(on(start.minusDays(1)));
+        assertThat(runs.findById(scheduled).orElseThrow().getState()).isEqualTo("pending");
+
+        // The start date: scope is read again, the run opens, the certifier is told once.
+        lifecycle.runOnce(on(start));
+        lifecycle.runOnce(on(start));
+        assertThat(runs.findById(scheduled).orElseThrow().getState()).isEqualTo("active");
+        assertThat(SOURCE.findAll(getRequestedFor(urlPathEqualTo("/sarm/v1/ScopeItems"))).size()).isGreaterThan(scopeReads);
+        assertThat(mailTo(certifierMail)).hasSize(1);
+        MimeMessage launch = mailTo(certifierMail).get(0);
+        assertThat(launch.getSubject()).startsWith("Access reviews waiting for you");
+        assertThat(launch.getFrom()[0].toString()).contains("arms@example.edu");
+        assertThat(GreenMailUtil.getBody(launch)).contains("2 access reviews").contains("https://arms.test/attest");
+
+        // The certifier decides one. Two days on, the single reminder covers what is left.
+        run = runs.findById(scheduled).orElseThrow();
+        decide("item-001", "keep_membership");
+        lifecycle.runOnce(on(start.plusDays(1)));
+        assertThat(mailTo(certifierMail)).hasSize(1);
+        lifecycle.runOnce(on(start.plusDays(2)));
+        lifecycle.runOnce(on(start.plusDays(5)));
+        assertThat(mailTo(certifierMail)).hasSize(2);
+        MimeMessage reminder = mailTo(certifierMail).get(1);
+        assertThat(reminder.getSubject()).startsWith("Final reminder");
+        assertThat(GreenMailUtil.getBody(reminder)).contains("1 access review ");
+
+        // The end date itself is still inside the run.
+        lifecycle.runOnce(on(start.plusDays(7)));
+        assertThat(runs.findById(scheduled).orElseThrow().getState()).isEqualTo("active");
+
+        // The day after: the default goes to the source as ARMS's decision, then the run closes.
+        sourceAnswersDecisions(201, "remove_membership");
+        lifecycle.runOnce(on(start.plusDays(8)));
+        CampaignRun closed = runs.findById(scheduled).orElseThrow();
+        assertThat(closed.getState()).isEqualTo("closed");
+        assertThat(closed.getDecidedItems()).isEqualTo(2);
+        List<LoggedRequest> sent = SOURCE.findAll(postRequestedFor(urlEqualTo("/sarm/v1/Decisions")));
+        JsonNode wire = json.readTree(sent.get(sent.size() - 1).getBodyAsString());
+        assertThat(wire.path("decision").asText()).isEqualTo("remove_membership");
+        assertThat(wire.path("scopeItemId").asText()).isEqualTo("item-002");
+        assertThat(wire.path("certifierId").asText()).isEqualTo("arms-system");
+        assertThat(decisions.findByScopeItemId(item("item-002").getId()).get(0).getChannel()).isEqualTo("default_action");
+        assertThat(mailTo(managerMail)).hasSize(1);
+        assertThat(GreenMailUtil.getBody(mailTo(managerMail).get(0)))
+                .contains("Decided by certifiers: 1").contains("Decided by the default at close: 1");
+
+        // Every message is on the record, and the pages that show it render.
+        assertThat(communications.findByCampaignRunId(scheduled))
+                .extracting(c -> c.getTemplateName() + ":" + c.getStatus())
+                .contains("launch:sent", "reminder:sent", "closed:sent");
+        RequestPostProcessor admin = user("admin").roles("ADMIN", "CAMPAIGN_MANAGER");
+        for (String page : List.of("/campaigns/" + campaign.getId() + "/runs/" + scheduled, "/admin/runs/" + scheduled + "/report")) {
+            mvc.perform(get(page).with(admin)).andExpect(status().isOk())
+                    .andExpect(content().string(containsString(certifierMail)))
+                    .andExpect(content().string(containsString("Final reminder")));
+        }
+    }
+
+    @Test
+    void mailThatCannotBeSentIsRecordedRetriedLaterAndDoesNotStopTheRun() {
+        EmailConnectorCreateRequest smtp = new EmailConnectorCreateRequest();
+        smtp.setName("Dead mail " + certifier);
+        smtp.setSmtpHost("127.0.0.1");
+        smtp.setSmtpPort(1); // nothing listens here
+        smtp.setSmtpTls(false);
+        smtp.setFromAddress("arms@example.edu");
+        smtp.setStatus("ACTIVE");
+        Campaign stored = campaigns.findById(campaign.getId()).orElseThrow();
+        stored.setEmailConnector(connectorService.registerEmailConnector(smtp));
+        campaigns.save(stored);
+        users.findById(certifierUserId).ifPresent(u -> { u.setEmail(certifier + "@example.edu"); users.save(u); });
+
+        lifecycle.runOnce(Clock.systemUTC());
+        lifecycle.runOnce(Clock.systemUTC());
+
+        assertThat(communications.findByCampaignRunId(run.getId()))
+                .extracting(c -> c.getTemplateName() + ":" + c.getStatus()).containsExactly("launch:failed");
+        CampaignRun after = runs.findById(run.getId()).orElseThrow();
+        assertThat(after.getState()).isEqualTo("active");
+        assertThat(after.getLaunchNotifiedAt()).as("still owed").isNull();
+
+        // An hour later it is tried again.
+        lifecycle.runOnce(Clock.offset(Clock.systemUTC(), java.time.Duration.ofMinutes(61)));
+        assertThat(communications.findByCampaignRunId(run.getId())).hasSize(2);
+    }
+
+    @Test
+    void theLoginAndConnectorFormsRenderWithoutAnyProvider() throws Exception {
+        mvc.perform(get("/login")).andExpect(status().isOk())
+                .andExpect(content().string(containsString("name=\"password\"")));
+        RequestPostProcessor admin = user("admin").roles("ADMIN");
+        for (String page : List.of("/connectors/new/auth-source", "/connectors/new/email")) {
+            assertThat(mvc.perform(get(page).with(admin)).andReturn().getResponse().getStatus()).as(page).isEqualTo(200);
+        }
+        // A provider that is not registered has no sign-in address.
+        mvc.perform(get("/oauth2/authorization/" + UUID.randomUUID())).andExpect(status().is4xxClientError());
+        mvc.perform(get("/saml2/authenticate/" + UUID.randomUUID())).andExpect(status().is4xxClientError());
+    }
+
     // ---------- helpers ----------
+
+    private static Clock on(LocalDate day) {
+        return Clock.fixed(day.atTime(9, 0).toInstant(ZoneOffset.UTC), ZoneOffset.UTC);
+    }
+
+    private static List<MimeMessage> mailTo(String address) throws Exception {
+        List<MimeMessage> found = new java.util.ArrayList<>();
+        for (MimeMessage message : MAIL.getReceivedMessages()) {
+            if (message.getAllRecipients()[0].toString().contains(address)) found.add(message);
+        }
+        return found;
+    }
 
     private void activateNewRun() {
         CampaignRunCreateRequest config = new CampaignRunCreateRequest();

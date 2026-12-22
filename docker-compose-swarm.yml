@@ -17,6 +17,10 @@ secrets:
     file: ./secrets/intercept_token.txt
   admin_password:
     file: ./secrets/admin_password.txt
+  saml_sp_key:
+    file: ./secrets/saml_sp_key.txt
+  saml_sp_cert:
+    file: ./secrets/saml_sp_cert.txt
 
 # ---------------------------------------------------------------------------
 # Docker Swarm configs — non-sensitive config files, mounted into the
@@ -91,6 +95,13 @@ services:
       # Public URL source systems and IdPs use to reach ARMS. Without it, SARM sources
       # are never offered a return channel and cannot process decisions asynchronously.
       - ARMS_BASE_URL=${ARMS_BASE_URL:-}
+      # Set to "framework" when ARMS is behind a reverse proxy that terminates TLS and sets
+      # X-Forwarded-* headers. Single sign-on builds its return addresses from the request,
+      # so without this they would say http:// and the internal host. Leave unset when
+      # browsers reach ARMS directly: the headers would then be attacker-controlled.
+      - ARMS_FORWARD_HEADERS=${ARMS_FORWARD_HEADERS:-none}
+      # Time zone for run start and end dates, e.g. America/New_York. Blank: UTC.
+      - ARMS_TIMEZONE=${ARMS_TIMEZONE:-}
       - REDIS_PORT=6379
     secrets:
       - db_password
@@ -99,6 +110,8 @@ services:
       - cors_origins
       - intercept_token
       - admin_password
+      - saml_sp_key
+      - saml_sp_cert
     ports:
       - "8080:8080"
     networks:

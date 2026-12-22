@@ -27,6 +27,11 @@ if [ -d /run/secrets ]; then
     load_secret cors_origins     ARMS_CORS_ORIGINS
     load_secret intercept_token  ARMS_INTERCEPT_TOKEN
     load_secret admin_password   ARMS_ADMIN_PASSWORD
+    # The SAML key pair is read as files, not copied into the environment.
+    if [ -f /run/secrets/saml_sp_key ] && [ -f /run/secrets/saml_sp_cert ]; then
+        export ARMS_SAML_SP_KEY="file:/run/secrets/saml_sp_key"
+        export ARMS_SAML_SP_CERT="file:/run/secrets/saml_sp_cert"
+    fi
 fi
 
 PROFILE="${SPRING_PROFILES_ACTIVE:-prod}"

@@ -63,6 +63,20 @@
                         Leave blank if it is the same as the username.</small>
                 </div>
 
+                <div class="mb-3" th:if="${user.id != null}">
+                    <label class="form-label" for="authSourceId">Signs in through</label>
+                    <select class="form-select form-input-medium" id="authSourceId" name="authSourceId">
+                        <option value="">ARMS password (local account)</option>
+                        <option th:each="source : ${authSources}" th:value="${source.id}"
+                                th:text="${source.providerName != null and !source.providerName.isBlank()} ? ${source.providerName} : ${source.name}"
+                                th:selected="${source.id == user.authSourceId}">Provider</option>
+                        <option th:if="${authSourceInactive}"
+                                th:value="${user.authSourceId}" selected>A provider that is no longer active</option>
+                    </select>
+                    <small class="text-muted">Set automatically the first time someone signs in through a provider.
+                        A local administrator is never linked automatically: choose the provider here to allow it.</small>
+                </div>
+
                 <!-- Password — only shown on create -->
                 <div th:if="${user.id == null}">
                     <div class="mb-4">

@@ -17,6 +17,10 @@ public interface UserRepository extends JpaRepository<User, UUID> {
      */
     Optional<User> findByUsernameAndDeletedAtIsNull(String username);
 
+    /** Whether the username was ever used, deleted accounts included: usernames are not reused. */
+    @Query(value = "SELECT EXISTS (SELECT 1 FROM arms_users WHERE username = :username)", nativeQuery = true)
+    boolean isUsernameUsed(@Param("username") String username);
+
     /**
      * Whether a live user other than {@code selfId} already answers to this certifier
      * identifier: by their SARM identifier, or by their username when they have none.
@@ -25,6 +29,20 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     @Query("select count(u) > 0 from User u where u.deletedAt is null and u.id <> :selfId "
             + "and (u.sarmIdentifier = :identifier or (u.sarmIdentifier is null and u.username = :identifier))")
     boolean isCertifierIdentifierTaken(@Param("identifier") String identifier, @Param("selfId") UUID selfId);
+
+    /**
+     * The enabled user who answers to a certifier identifier: the inverse of
+     * {@link edu.virginia.arms.service.CertifierIdentityService#identifierFor}.
+     */
+    @Query("select u from User u where u.deletedAt is null and u.enabled = true "
+            + "and (u.sarmIdentifier = :identifier or (u.sarmIdentifier is null and u.username = :identifier))")
+    java.util.List<User> findByCertifierIdentifier(@Param("identifier") String identifier);
+
+    /** Enabled campaign managers who have an email address. */
+    @Query(value = "SELECT * FROM arms_users WHERE deleted_at IS NULL AND enabled = true "
+            + "AND email IS NOT NULL AND email <> '' AND roles @> CAST('[\"CAMPAIGN_MANAGER\"]' AS jsonb) "
+            + "ORDER BY username", nativeQuery = true)
+    java.util.List<User> findCampaignManagersWithEmail();
 
     /**
      * Find an enabled, active user by username — the primary lookup for authentication.

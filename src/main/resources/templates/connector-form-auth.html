@@ -44,79 +44,164 @@
                 </div>
 
                 <div class="mb-3">
-                    <label for="subType" class="form-label">Sub-Type <span class="text-danger">*</span></label>
+                    <label for="subType" class="form-label">Type <span class="text-danger">*</span></label>
                     <select class="form-select" id="subType" th:field="*{subType}" required>
                         <option value="">-- Select type --</option>
-                        <option value="OIDC">OIDC</option>
-                        <option value="SAML2">SAML2</option>
-                        <option value="SHIBBOLETH">Shibboleth</option>
-                        <option value="OAUTH2">OAuth2</option>
+                        <option value="OIDC">OpenID Connect (OIDC)</option>
+                        <option value="SAML2">SAML 2.0 (including Shibboleth)</option>
                     </select>
-                    <div class="form-text">The identity provider protocol used by this connector.</div>
                 </div>
 
                 <div class="mb-3">
-                    <label for="providerName" class="form-label">Provider Name</label>
+                    <label for="providerName" class="form-label">Button label</label>
                     <input type="text" class="form-control" id="providerName" th:field="*{providerName}"
-                           placeholder="e.g., UVa Identity"/>
+                           placeholder="e.g., UVA NetBadge"/>
+                    <div class="form-text">Shown on the login page as "Sign in with &hellip;". Defaults to the name.</div>
                 </div>
 
-                <div class="row mb-3">
-                    <div class="col-md-6">
-                        <label for="metadataUrl" class="form-label">Metadata URL</label>
-                        <input type="url" class="form-control" id="metadataUrl" th:field="*{metadataUrl}"
-                               placeholder="https://idp.example.com/.well-known/openid-configuration"/>
-                        <div class="form-text">OIDC discovery URL or SAML metadata URL.</div>
-                    </div>
-                    <div class="col-md-6">
-                        <label for="discoveryUrl" class="form-label">Discovery URL</label>
-                        <input type="url" class="form-control" id="discoveryUrl" th:field="*{discoveryUrl}"
-                               placeholder="https://idp.example.com/discovery"/>
-                    </div>
+                <div th:if="${connectorId != null}" class="alert-arms alert-arms-info mb-3" style="display:block;">
+                    <strong>Register ARMS with the identity provider using these addresses.</strong>
+                    <dl class="mb-0 mt-2" style="font-size:0.875rem;">
+                        <dt>OIDC redirect URI</dt>
+                        <dd><code th:text="${baseUrl} + '/login/oauth2/code/' + ${connectorId}"></code></dd>
+                        <dt>SAML entity ID and metadata</dt>
+                        <dd><code th:text="${baseUrl} + '/saml2/service-provider-metadata/' + ${connectorId}"></code></dd>
+                        <dt>SAML assertion consumer service (POST)</dt>
+                        <dd class="mb-0"><code th:text="${baseUrl} + '/login/saml2/sso/' + ${connectorId}"></code></dd>
+                    </dl>
                 </div>
-
-                <div class="mb-3" th:if="${connector.metadataXml != null}">
-                    <label for="metadataXml" class="form-label">Metadata XML</label>
-                    <textarea class="form-control" id="metadataXml" th:field="*{metadataXml}" rows="4"
-                              placeholder="Paste SAML metadata XML here."></textarea>
+                <div th:if="${connectorId == null}" class="form-text mb-3">
+                    After saving, this page shows the addresses to register with the identity provider.
                 </div>
 
                 <hr/>
-                <h5 class="mb-3">Client Credentials</h5>
+                <h5 class="mb-3">OpenID Connect</h5>
+
+                <div class="mb-3">
+                    <label for="issuer" class="form-label">Issuer</label>
+                    <input type="text" class="form-control" id="issuer" th:field="*{issuer}"
+                           placeholder="https://idp.example.edu/realms/main"/>
+                    <div class="form-text">ARMS reads the provider's settings from
+                        <code>&lt;issuer&gt;/.well-known/openid-configuration</code>.
+                        For SAML federation metadata, put the provider's entity ID here instead.</div>
+                </div>
+
+                <div class="mb-3">
+                    <label for="discoveryUrl" class="form-label">Discovery URL</label>
+                    <input type="url" class="form-control" id="discoveryUrl" th:field="*{discoveryUrl}"
+                           placeholder="https://idp.example.edu/realms/main/.well-known/openid-configuration"/>
+                    <div class="form-text">Only needed if you leave Issuer blank.</div>
+                </div>
 
                 <div class="row mb-3">
                     <div class="col-md-6">
                         <label for="clientId" class="form-label">Client ID</label>
                         <input type="text" class="form-control" id="clientId" th:field="*{clientId}"
-                               placeholder="app-client-id"/>
+                               placeholder="arms"/>
                     </div>
                     <div class="col-md-6">
-                        <label for="clientSecretEncrypted" class="form-label">Client Secret</label>
+                        <label for="clientSecretEncrypted" class="form-label">Client secret</label>
                         <input type="password" class="form-control" id="clientSecretEncrypted"
-                               th:field="*{clientSecretEncrypted}" placeholder="client-secret"/>
+                               name="clientSecretEncrypted" autocomplete="new-password"
+                               th:placeholder="${connectorId != null} ? 'Leave blank to keep the current secret' : 'client-secret'"/>
                     </div>
-                </div>
-
-                <div class="mb-3">
-                    <label for="callbackUrl" class="form-label">Callback URL</label>
-                    <input type="url" class="form-control" id="callbackUrl" th:field="*{callbackUrl}"
-                           placeholder="https://arms.example.com/login/oauth2/code/default"
-                           readonly/>
-                    <div class="form-text">Use this as the callback/redirect URI in your IdP configuration.</div>
-                </div>
-
-                <div class="mb-3">
-                    <label for="issuer" class="form-label">Issuer</label>
-                    <input type="text" class="form-control" id="issuer" th:field="*{issuer}"
-                           placeholder="https://idp.example.com/auth/realms/arms"/>
                 </div>
 
                 <div class="mb-3">
                     <label for="scopes" class="form-label">Scopes</label>
                     <input type="text" class="form-control" id="scopes" th:field="*{scopes}"
-                           placeholder="openid email profile" value="openid email profile"/>
-                    <div class="form-text">Space-separated OAuth2/OIDC scopes to request.</div>
+                           placeholder="openid profile email"/>
+                    <div class="form-text">Space-separated. Defaults to <code>openid profile email</code>.</div>
                 </div>
+
+                <hr/>
+                <h5 class="mb-3">SAML 2.0</h5>
+
+                <div class="mb-3">
+                    <label for="metadataUrl" class="form-label">Identity provider metadata URL</label>
+                    <input type="url" class="form-control" id="metadataUrl" th:field="*{metadataUrl}"
+                           placeholder="https://idp.example.edu/idp/shibboleth"/>
+                </div>
+
+                <div class="mb-3">
+                    <label for="metadataXml" class="form-label">or metadata XML</label>
+                    <textarea class="form-control" id="metadataXml" th:field="*{metadataXml}" rows="4"
+                              placeholder="Paste the identity provider's metadata here. Used in place of the URL when present."></textarea>
+                </div>
+
+                <hr/>
+                <h5 class="mb-3">Who signs in as whom</h5>
+
+                <div class="mb-3">
+                    <label for="usernameAttribute" class="form-label">Username attribute</label>
+                    <input type="text" class="form-control" id="usernameAttribute" th:field="*{usernameAttribute}"
+                           placeholder="e.g., urn:oid:0.9.2342.19200300.100.1.1"/>
+                    <div class="form-text">The claim or SAML attribute that holds the ARMS username.
+                        Blank: <code>preferred_username</code> for OIDC, the NameID for SAML.</div>
+                </div>
+
+                <div class="row mb-3">
+                    <div class="col-md-6">
+                        <label for="emailAttribute" class="form-label">Email attribute</label>
+                        <input type="text" class="form-control" id="emailAttribute" th:field="*{emailAttribute}"
+                               placeholder="email"/>
+                    </div>
+                    <div class="col-md-6">
+                        <label for="displayNameAttribute" class="form-label">Display name attribute</label>
+                        <input type="text" class="form-control" id="displayNameAttribute" th:field="*{displayNameAttribute}"
+                               placeholder="name"/>
+                    </div>
+                </div>
+                <div class="form-text mb-3">Campaign email goes to the address ARMS holds for a user, so map the email attribute.</div>
+
+                <div class="form-check mb-3">
+                    <input class="form-check-input" type="checkbox" id="autoProvision" th:field="*{autoProvision}"/>
+                    <label class="form-check-label" for="autoProvision">Create an ARMS account the first time someone signs in</label>
+                    <div class="form-text">When off, only people an administrator has already added can sign in.</div>
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label">Roles for everyone from this provider</label>
+                    <div>
+                        <div class="form-check form-check-inline"
+                             th:each="role : ${T(edu.virginia.arms.entity.enums.UserRole).values()}">
+                            <input class="form-check-input" type="checkbox" th:field="*{defaultRoles}"
+                                   th:value="${role.name()}"/>
+                            <label class="form-check-label" th:for="${#ids.prev('defaultRoles')}"
+                                   th:text="${role.name()}">ROLE</label>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="mb-3">
+                    <label for="rolesAttribute" class="form-label">Roles attribute</label>
+                    <input type="text" class="form-control" id="rolesAttribute" th:field="*{rolesAttribute}"
+                           placeholder="e.g., groups or urn:oid:1.3.6.1.4.1.5923.1.5.1.1"/>
+                    <div class="form-text">Leave blank to manage roles in ARMS. When set, the provider decides:
+                        at every sign-in a user's roles become the roles above plus the mapped ones below.</div>
+                </div>
+
+                <div class="mb-3">
+                    <label for="roleMapping" class="form-label">Role mapping</label>
+                    <textarea class="form-control" id="roleMapping" th:field="*{roleMapping}" rows="3"
+                              placeholder="arms-admins = ADMIN&#10;arms-managers = CAMPAIGN_MANAGER&#10;arms-auditors = AUDITOR"></textarea>
+                    <div class="form-text">One <code>provider value = ARMS_ROLE</code> per line.</div>
+                </div>
+
+                <div class="row mb-3">
+                    <div class="col-md-6">
+                        <label for="sarmIdentifierAttribute" class="form-label">Certifier identifier attribute</label>
+                        <input type="text" class="form-control" id="sarmIdentifierAttribute"
+                               th:field="*{sarmIdentifierAttribute}"/>
+                    </div>
+                    <div class="col-md-6">
+                        <label for="sarmIdentifierTemplate" class="form-label">or a pattern</label>
+                        <input type="text" class="form-control" id="sarmIdentifierTemplate"
+                               th:field="*{sarmIdentifierTemplate}" placeholder="user:{username}"/>
+                    </div>
+                </div>
+                <div class="form-text mb-3">The ID source systems use for a person as a certifier, set when their
+                    account is created. Blank for both means it is the username.</div>
 
                 <hr/>
                 <div class="mb-3">

@@ -31,3 +31,14 @@ create jwt_secret      "$(random 48)"
 create intercept_token "$(random 32)"
 create admin_password  "$(random 18)"
 create cors_origins    "${ARMS_BASE_URL:-http://localhost:8080}"
+
+# SAML service-provider key pair: signs sign-in requests and decrypts assertions. The
+# certificate is self-signed, which is normal for SAML: identity providers trust the
+# exact certificate in ARMS's metadata, not its issuer. Replacing the pair means giving
+# every SAML identity provider the new metadata, so it is valid for ten years.
+if [ ! -s secrets/saml_sp_key.txt ] || [ ! -s secrets/saml_sp_cert.txt ]; then
+    (umask 077 && openssl req -x509 -newkey rsa:3072 -nodes -days 3650 \
+        -subj "/CN=ARMS SAML service provider" \
+        -keyout secrets/saml_sp_key.txt -out secrets/saml_sp_cert.txt 2>/dev/null)
+    echo "created secrets/saml_sp_key.txt and secrets/saml_sp_cert.txt"
+fi

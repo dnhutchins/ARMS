@@ -188,6 +188,13 @@ public class UserService {
         if (userRepository.findByUsernameAndDeletedAtIsNull(username).isPresent()) {
             throw new IllegalArgumentException("Username already exists: " + username);
         }
+        if (RunLifecycleService.SYSTEM_ACTOR.equalsIgnoreCase(username)) {
+            // Decisions ARMS records at close are attributed to this name.
+            throw new IllegalArgumentException("'" + username + "' is reserved for ARMS itself.");
+        }
+        if (userRepository.isUsernameUsed(username)) {
+            throw new IllegalArgumentException("Username belonged to a deleted account and cannot be reused: " + username);
+        }
         requireUniqueCertifierIdentifier(NO_USER, username, sarmIdentifier);
 
         User user = User.builder()
@@ -226,6 +233,22 @@ public class UserService {
         user.setEnabled(enabled);
         userRepository.save(user);
         log.info("Updated user: {}", user.getUsername());
+    }
+
+    /**
+     * Say which identity provider a user signs in through; null makes it a local account
+     * again. This is how an administrator links a local administrator to a provider, which
+     * single sign-on never does by itself.
+     */
+    public void setAuthSource(UUID id, UUID authSourceId) {
+        User user = userRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("User not found: " + id));
+        if (!java.util.Objects.equals(user.getAuthSourceId(), authSourceId)) {
+            user.setAuthSourceId(authSourceId);
+            userRepository.save(user);
+            log.info("User {} now signs in through {}", user.getUsername(),
+                    authSourceId == null ? "the local form" : "auth source " + authSourceId);
+        }
     }
 
     /** Stands in for "no user" when checking a user who does not exist yet. */

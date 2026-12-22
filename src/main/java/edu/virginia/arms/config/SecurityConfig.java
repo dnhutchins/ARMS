@@ -1,6 +1,13 @@
 package edu.virginia.arms.config;
 
 import edu.virginia.arms.security.SecretTokens;
+import edu.virginia.arms.security.sso.SsoLoginSuccessHandler;
+import edu.virginia.arms.security.sso.SsoRegistrations;
+import edu.virginia.arms.security.sso.SsoUserService;
+import org.springframework.security.config.Customizer;
+import org.springframework.security.core.userdetails.UserDetailsService;
+import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
+import org.springframework.security.saml2.provider.service.registration.RelyingPartyRegistrationRepository;
 import edu.virginia.arms.security.SarmPeer;
 import edu.virginia.arms.security.BearerTokenPrincipalFilter;
 import edu.virginia.arms.repository.SarmSourceConnectorRepository;
@@ -64,6 +71,9 @@ public class SecurityConfig {
 
     private final ArmAuthenticationConverter authConverter;
     private final SarmSourceConnectorRepository sarmSourceRepository;
+    private final SsoRegistrations ssoRegistrations;
+    private final SsoUserService ssoUserService;
+    private final UserDetailsService userDetailsService;
 
     /** Shared secret trusted IdPs present to the Intercept Check. Blank refuses every caller. */
     @Value("${arms.intercept.token:}")
@@ -161,6 +171,46 @@ public class SecurityConfig {
                 throws BadJOSEException, JOSEException {
             throw new BadJOSEException("Encrypted JWT not supported");
         }
+    }
+
+    /** OIDC providers, read from the auth-source connectors on each lookup. */
+    /**
+     * Spring answers a sign-in address for a provider it does not know with a 500. A provider
+     * that was removed or switched off is an ordinary case here, so answer 404, as the SAML
+     * side does.
+     */
+    private org.springframework.security.oauth2.client.web.OAuth2AuthorizationRequestResolver oidcRequestResolver() {
+        var standard = new org.springframework.security.oauth2.client.web.DefaultOAuth2AuthorizationRequestResolver(
+                clientRegistrationRepository(), "/oauth2/authorization");
+        return new org.springframework.security.oauth2.client.web.OAuth2AuthorizationRequestResolver() {
+            @Override
+            public org.springframework.security.oauth2.core.endpoint.OAuth2AuthorizationRequest resolve(
+                    jakarta.servlet.http.HttpServletRequest request) {
+                String prefix = request.getContextPath() + "/oauth2/authorization/";
+                String uri = request.getRequestURI();
+                if (uri.startsWith(prefix) && ssoRegistrations.findClient(uri.substring(prefix.length())) == null) {
+                    return null; // not a sign-in address: the request goes on and gets a 404
+                }
+                return standard.resolve(request);
+            }
+
+            @Override
+            public org.springframework.security.oauth2.core.endpoint.OAuth2AuthorizationRequest resolve(
+                    jakarta.servlet.http.HttpServletRequest request, String registrationId) {
+                return standard.resolve(request, registrationId);
+            }
+        };
+    }
+
+    @Bean
+    public ClientRegistrationRepository clientRegistrationRepository() {
+        return ssoRegistrations::findClient;
+    }
+
+    /** SAML identity providers, read from the auth-source connectors on each lookup. */
+    @Bean
+    public RelyingPartyRegistrationRepository relyingPartyRegistrationRepository() {
+        return ssoRegistrations::findRelyingParty;
     }
 
     private static final RequestMatcher API_MATCHER = new OrRequestMatcher(
@@ -281,6 +331,11 @@ public class SecurityConfig {
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers("/login", "/error", "/favicon.ico",
                         "/css/**", "/js/**", "/images/**", "/img/**").permitAll()
+                // Single sign-on: where a login starts, where the provider sends the browser
+                // back, and the SAML metadata an identity-provider administrator fetches.
+                .requestMatchers("/oauth2/authorization/**", "/login/oauth2/code/**",
+                        "/saml2/authenticate/**", "/login/saml2/sso/**",
+                        "/saml2/service-provider-metadata/**", "/saml2/metadata/**").permitAll()
 
                 // First match wins, so narrower paths come first.
                 .requestMatchers("/admin/audit").hasAnyRole("ADMIN", "AUDITOR")
@@ -301,6 +356,22 @@ public class SecurityConfig {
                 .failureUrl("/login?error")
             )
 
+            // Single sign-on through the auth-source connectors. Both end in the same
+            // handler, which signs the person in as their ARMS user. The local form above
+            // stays available, so an administrator can still get in if a provider is down.
+            .oauth2Login(oauth -> oauth
+                .loginPage("/login")
+                .authorizationEndpoint(endpoint -> endpoint.authorizationRequestResolver(oidcRequestResolver()))
+                .successHandler(ssoSuccessHandler())
+                .failureUrl("/login?sso=failed")
+            )
+            .saml2Login(saml -> saml
+                .loginPage("/login")
+                .successHandler(ssoSuccessHandler())
+                .failureUrl("/login?sso=failed")
+            )
+            .saml2Metadata(Customizer.withDefaults())
+
             // Logout
             .logout(logout -> logout
                 .logoutUrl("/logout")
@@ -309,6 +380,10 @@ public class SecurityConfig {
             );
 
         return http.build();
+    }
+
+    private SsoLoginSuccessHandler ssoSuccessHandler() {
+        return new SsoLoginSuccessHandler(ssoUserService, userDetailsService);
     }
 
     @Bean

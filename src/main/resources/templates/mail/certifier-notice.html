@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="en">
+<head><meta charset="UTF-8"/></head>
+<body style="font-family:Arial,Helvetica,sans-serif;font-size:15px;color:#232d4b;line-height:1.5;">
+<p>Hello <span th:text="${name}">there</span>,</p>
+<p>
+    <span th:if="${reminder}">This is a reminder.</span>
+    You have <strong th:text="${count}">3</strong>
+    <span th:text="${count == 1} ? 'access review' : 'access reviews'">access reviews</span>
+    waiting for your decision in <strong th:text="${campaignName}">the campaign</strong>.
+</p>
+<p th:if="${dueDate != null}">Please decide by <strong th:text="${dueDate}">June 30, 2026</strong>.</p>
+<p th:if="${last}">This is the last reminder you will get.</p>
+<p th:if="${link != null}">
+    <a th:href="${link}" style="background:#e57200;color:#ffffff;padding:10px 18px;text-decoration:none;border-radius:4px;">Review them now</a>
+</p>
+<p th:if="${link == null}">Sign in to ARMS to review them.</p>
+<p style="color:#666666;font-size:13px;">ARMS, the Attestation and Recertification Management System, sent this message
+    because a source system named you as the person to review this access.</p>
+</body>
+</html>

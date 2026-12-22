@@ -87,6 +87,7 @@ public class SarmEventService {
      * sent the decision, when there is no dispatch to match yet. Retry those for a day.
      */
     @Scheduled(fixedDelayString = "${arms.events.reconcile-interval-ms:30000}")
+    @net.javacrumbs.shedlock.spring.annotation.SchedulerLock(name = "arms-event-reconcile", lockAtMostFor = "PT5M")
     @Transactional
     public void reconcileUnmatched() {
         // Every eligible event, not only the oldest: events that can never match (say, for a

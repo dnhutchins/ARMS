@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="en">
+<head><meta charset="UTF-8"/></head>
+<body style="font-family:Arial,Helvetica,sans-serif;font-size:15px;color:#232d4b;line-height:1.5;">
+<p>Hello <span th:text="${name}">there</span>,</p>
+<p>The attestation run for <strong th:text="${campaignName}">the campaign</strong> has closed.</p>
+<table cellpadding="6" style="border-collapse:collapse;">
+    <tr><td>Items</td><td style="text-align:right;"><strong th:text="${summary.total()}">0</strong></td></tr>
+    <tr><td>Decided by certifiers</td><td style="text-align:right;" th:text="${summary.decided()}">0</td></tr>
+    <tr><td>Decided by the default at close</td><td style="text-align:right;" th:text="${summary.defaulted()}">0</td></tr>
+    <tr><td>Left undecided</td><td style="text-align:right;" th:text="${summary.stillUndecided()}">0</td></tr>
+    <tr th:if="${summary.defaultFailed() > 0}">
+        <td>Default decisions the source system did not accept</td>
+        <td style="text-align:right;" th:text="${summary.defaultFailed()}">0</td>
+    </tr>
+</table>
+<p th:if="${link != null}"><a th:href="${link}">Open the run in ARMS</a></p>
+</body>
+</html>

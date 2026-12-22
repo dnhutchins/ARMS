@@ -50,7 +50,9 @@ def pass_once(path, sent):
     channels = [json.loads(c) for (c,) in rows(path, "SELECT return_channel FROM return_channels")]
     for decision_id, scope_item_id in rows(path, "SELECT id, scope_item_id FROM decisions"):
         for channel in channels:
-            key = (channel["url"], decision_id)
+            # The token is part of the key: one engine can register twice, giving two
+            # channels with the same address, and each must get the event.
+            key = (channel["url"], (channel.get("authorization") or {}).get("token"), decision_id)
             if key in sent:
                 continue
             try:

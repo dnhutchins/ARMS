@@ -97,6 +97,13 @@ public class ScopeItemController {
         return scopeItemService.getDecisionsForRun(runId, pageable);
     }
 
+    @Operation(summary = "Get a campaign run")
+    @PreAuthorize("hasAnyRole('ADMIN', 'CAMPAIGN_MANAGER', 'AUDITOR')")
+    @GetMapping("/runs/{runId}")
+    public CampaignRun getRun(@PathVariable UUID runId) {
+        return campaignService.getRun(runId);
+    }
+
     @Operation(summary = "Get run report")
     @PreAuthorize("hasAnyRole('ADMIN', 'CAMPAIGN_MANAGER', 'AUDITOR')")
     @GetMapping("/runs/{runId}/report")

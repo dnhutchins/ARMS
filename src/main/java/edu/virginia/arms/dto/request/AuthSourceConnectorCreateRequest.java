@@ -38,4 +38,16 @@ public class AuthSourceConnectorCreateRequest {
 
     @NotNull(message = "Status is required")
     private String status;
+
+    // How the provider's assertions map onto ARMS users. See SsoSettings.
+    private String usernameAttribute;
+    private String emailAttribute;
+    private String displayNameAttribute;
+    private String rolesAttribute;
+    /** One "provider value = ARMS_ROLE" per line. */
+    private String roleMapping;
+    private java.util.List<String> defaultRoles = new java.util.ArrayList<>(java.util.List.of("CERTIFIER"));
+    private Boolean autoProvision = true;
+    private String sarmIdentifierAttribute;
+    private String sarmIdentifierTemplate;
 }

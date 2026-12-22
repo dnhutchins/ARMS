@@ -30,11 +30,26 @@
         </div>
 
         <div class="login-card-body">
+            <div th:if="${providers != null and !providers.isEmpty()}" class="mb-4">
+                <a th:each="provider : ${providers}" th:href="@{${provider.path}}"
+                   class="btn-arms btn-arms-primary mb-2" style="display:block;text-align:center;">
+                    <i class="bi bi-building-lock"></i>
+                    Sign in with <span th:text="${provider.label}">your organization</span>
+                </a>
+                <p class="text-muted" style="font-size:0.8125rem;margin:0.75rem 0 0;text-align:center;">
+                    or use an ARMS password
+                </p>
+            </div>
+
             <form th:action="@{/login}" method="post">
                 <!-- Error / Logout alerts -->
                 <div th:if="${param.error}" class="alert-arms alert-arms-danger mb-3" role="alert">
                     <i class="bi bi-exclamation-triangle-fill"></i>
                     <span th:text="${param.error}">Invalid credentials</span>
+                </div>
+                <div th:if="${ssoError}" class="alert-arms alert-arms-danger mb-3" role="alert">
+                    <i class="bi bi-exclamation-triangle-fill"></i>
+                    <span th:text="${ssoError}">Sign-in did not complete.</span>
                 </div>
                 <div th:if="${param.logout}" class="alert-arms alert-arms-success mb-3" role="alert">
                     <i class="bi bi-check-circle-fill"></i>

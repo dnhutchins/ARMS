@@ -42,7 +42,35 @@
                 </div>
             </div>
         </div>
+        <div class="col-md-4">
+            <div class="arms-card h-100">
+                <div class="arms-card-body">
+                    <div class="arms-dl">
+                        <dt>Opens and closes</dt>
+                        <dd th:text="${run.autoSchedule} ? 'On its dates' : 'By hand'">On its dates</dd>
+                        <dt>At close, undecided items</dt>
+                        <dd th:text="${run.defaultDecisionValue != null} ? 'Recorded as ' + ${run.defaultDecisionValue} : 'Left undecided'">Left undecided</dd>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-4">
+            <div class="arms-card h-100">
+                <div class="arms-card-body">
+                    <div class="arms-dl">
+                        <dt>Reminders</dt>
+                        <dd th:text="${run.reminderIntervalDays != null and run.reminderIntervalDays > 0 and run.maxReminders != null and run.maxReminders > 0}
+                                     ? ${run.remindersSent} + ' of ' + ${run.maxReminders} + ' sent, every ' + ${run.reminderIntervalDays} + ' days'
+                                     : 'None'">None</dd>
+                        <dt>Launch notice</dt>
+                        <dd th:text="${run.launchNotifiedAt != null} ? ${#temporals.format(run.launchNotifiedAt.atZone(T(java.time.ZoneId).systemDefault()), 'MMM dd, yyyy HH:mm')} : 'Not sent'">Not sent</dd>
+                    </div>
+                </div>
+            </div>
+        </div>
     </div>
+
+    <div th:replace="~{mail/message-log :: log(${messages})}"></div>
 
     <!-- Stats row — scope items are at the campaign level -->
     <div class="row g-3 mb-4">

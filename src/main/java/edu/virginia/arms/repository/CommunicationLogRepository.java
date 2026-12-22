@@ -16,6 +16,9 @@ public interface CommunicationLogRepository extends JpaRepository<CommunicationL
     @Query("SELECT cl FROM CommunicationLog cl WHERE cl.campaignId = :campaignId ORDER BY cl.sentAt DESC")
     Page<CommunicationLog> findByCampaignId(@Param("campaignId") UUID campaignId, Pageable pageable);
 
+    @Query("SELECT cl FROM CommunicationLog cl WHERE cl.campaignRunId = :runId ORDER BY cl.sentAt DESC")
+    java.util.List<CommunicationLog> findByCampaignRunId(@Param("runId") UUID runId);
+
     @Query("SELECT cl FROM CommunicationLog cl WHERE cl.scopeItemId = :scopeItemId ORDER BY cl.sentAt DESC")
     Page<CommunicationLog> findByScopeItemId(@Param("scopeItemId") UUID scopeItemId, Pageable pageable);
 }

@@ -171,6 +171,14 @@ public class CampaignService {
                 : false;
         LocalDate startDate = runConfig.getStartDate();
         LocalDate endDate = runConfig.getEndDate();
+        if (startDate != null && endDate != null && endDate.isBefore(startDate)) {
+            throw new IllegalArgumentException("The end date is before the start date.");
+        }
+        if (reminderIntervalDays < 0 || maxReminders < 0) {
+            throw new IllegalArgumentException("Reminder settings cannot be negative.");
+        }
+        String defaultDecisionValue = runConfig.getDefaultDecisionValue() == null
+                || runConfig.getDefaultDecisionValue().isBlank() ? null : runConfig.getDefaultDecisionValue().trim();
         String emailTemplate = runConfig.getEmailTemplate();
 
         CampaignRun run = CampaignRun.builder()
@@ -188,6 +196,8 @@ public class CampaignService {
                 .startDate(startDate)
                 .endDate(endDate)
                 .emailTemplate(emailTemplate)
+                .autoSchedule(!Boolean.FALSE.equals(runConfig.getAutoSchedule()))
+                .defaultDecisionValue(defaultDecisionValue)
                 .build();
 
         run = campaignRunRepository.save(run);
@@ -195,6 +205,27 @@ public class CampaignService {
         run = campaignRunRepository.findById(run.getId()).orElse(run);
         log.info("Started campaign run: {} (#{}) for campaign: {}", run.getId(), run.getRunNumber(), campaign.getName());
         return run;
+    }
+
+    /** Whether the campaign reads its scope from a source system. */
+    @Transactional(readOnly = true)
+    public boolean hasSource(UUID campaignId) {
+        return getCampaign(campaignId).getSarmSourceConnector() != null;
+    }
+
+    /** Whether the campaign has an email connector, and so sends mail. */
+    @Transactional(readOnly = true)
+    public boolean sendsMail(UUID campaignId) {
+        return getCampaign(campaignId).getEmailConnector() != null;
+    }
+
+    /** Every decision value the campaign's items offer, for choosing a default at close. */
+    @Transactional(readOnly = true)
+    public List<String> decisionValues(UUID campaignId) {
+        return scopeItemRepository.findByCampaignId(campaignId).stream()
+                .filter(item -> item.getDecisionOptions() != null)
+                .flatMap(item -> item.getDecisionOptions().stream())
+                .distinct().sorted().toList();
     }
 
     @Transactional

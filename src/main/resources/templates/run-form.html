@@ -52,9 +52,59 @@
                     </div>
                 </div>
 
+                <div class="form-check mt-2 mb-3">
+                    <input class="form-check-input" type="checkbox" id="autoSchedule" th:field="*{autoSchedule}"/>
+                    <label class="form-check-label" for="autoSchedule">Open and close this run on those dates</label>
+                    <div class="form-text">ARMS reads the scope from the source system and opens the run on the start date,
+                        and closes it the day after the end date. Unchecked, someone opens and closes it by hand.</div>
+                </div>
+
+                <h5 class="mt-4 mb-3"><i class="bi bi-envelope"></i> Email</h5>
+                <p class="text-muted small" th:if="${sendsMail}">
+                    Certifiers get one message when the run opens and reminders while they still have items.
+                    Campaign managers get a summary when it closes.
+                </p>
+                <div class="alert-arms alert-arms-warning" th:unless="${sendsMail}" style="display:block;">
+                    This campaign has no email connector, so this run sends no mail.
+                    <a th:href="@{/campaigns/{id}/form(id=${campaign.id})}">Edit the campaign</a> to choose one.
+                </div>
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <div class="mb-3">
+                            <label class="form-label" for="reminderIntervalDays">Days between reminders</label>
+                            <input class="form-control" type="number" min="0" id="reminderIntervalDays"
+                                   th:field="*{reminderIntervalDays}"/>
+                            <div class="form-text">0 sends no reminders.</div>
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="mb-3">
+                            <label class="form-label" for="maxReminders">Number of reminders</label>
+                            <input class="form-control" type="number" min="0" id="maxReminders"
+                                   th:field="*{maxReminders}"/>
+                        </div>
+                    </div>
+                </div>
+
+                <h5 class="mt-4 mb-3"><i class="bi bi-hourglass-bottom"></i> At close</h5>
+                <div class="mb-3">
+                    <label class="form-label" for="defaultDecisionValue">Decision to record for items nobody decided</label>
+                    <select class="form-select" id="defaultDecisionValue" th:field="*{defaultDecisionValue}">
+                        <option value="">None: leave them undecided</option>
+                        <option th:each="value : ${decisionValues}" th:value="${value}" th:text="${value}">value</option>
+                    </select>
+                    <div class="form-text">
+                        These are the answers the source system offers. The decision is sent to the source system like any other,
+                        marked as made by ARMS and not by the certifier. Items that do not offer the chosen answer stay undecided.
+                        Only applies when ARMS closes the run on its end date.
+                        <span th:if="${decisionValues == null or decisionValues.isEmpty()}">
+                            <br/>No items have been read from the source system yet, so there is nothing to choose from.
+                        </span>
+                    </div>
+                </div>
+
                 <p class="text-muted small mt-2 mb-0">
-                    Certifiers are the ones the source system names for each item. Reminders, email and
-                    a default action at close are not available yet.
+                    Certifiers are the ones the source system names for each item.
                 </p>
 
                 <div class="d-flex gap-2 mt-4">

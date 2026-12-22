@@ -1,6 +1,8 @@
 # ARMS — Attestation & Risk Management System
 server:
   port: 8080
+  # "framework" trusts X-Forwarded-* headers; use it only behind a reverse proxy.
+  forward-headers-strategy: ${ARMS_FORWARD_HEADERS:none}
   servlet:
     context-path: /
 
@@ -65,6 +67,28 @@ arms:
     token: ${ARMS_INTERCEPT_TOKEN:}
   events:
     reconcile-interval-ms: 30000
+  scheduler:
+    # Opens runs on their start date, sends launch notices and reminders, records the
+    # default decision and closes runs after their end date. One replica at a time.
+    enabled: ${ARMS_SCHEDULER_ENABLED:true}
+    interval-ms: ${ARMS_SCHEDULER_INTERVAL_MS:60000}
+    initial-delay-ms: ${ARMS_SCHEDULER_INITIAL_DELAY_MS:30000}
+    # Time zone in which a run's start and end dates are read, e.g. America/New_York.
+    # Blank uses the server's zone, which is UTC in the container image.
+    zone: ${ARMS_TIMEZONE:}
+    # How long after its end date a run stays open to retry default decisions the
+    # source system did not accept.
+    close-retry-hours: 24
+    # How long to wait before resending a launch notice or reminder when the mail server
+    # accepted none of the messages.
+    mail-retry-minutes: 60
+  saml:
+    sp:
+      # This deployment's SAML key pair (PEM: a PKCS#8 private key and its certificate), e.g.
+      # file:/run/secrets/saml_sp_key. Used to sign requests and decrypt assertions.
+      # Without one, requests are unsigned and identity providers must not encrypt.
+      private-key-location: ${ARMS_SAML_SP_KEY:}
+      certificate-location: ${ARMS_SAML_SP_CERT:}
   jwt:
     secret: ${ARMS_JWT_SECRET:change-me-in-production-use-a-long-random-string}
     expiration-ms: ${ARMS_JWT_EXPIRATION:86400000}

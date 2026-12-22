@@ -266,8 +266,9 @@ public class ConnectorController {
         }
         try {
             AuthSourceConnector connector = connectorService.registerAuthSourceConnector(request);
-            redirectAttributes.addFlashAttribute("message", "Auth source connector '" + connector.getName() + "' registered.");
-            return "redirect:/connectors";
+            redirectAttributes.addFlashAttribute("message", "Auth source connector '" + connector.getName()
+                    + "' registered. Give the addresses below to the identity provider's administrator.");
+            return "redirect:/connectors/" + connector.getId() + "/edit";
         } catch (Exception e) {
             redirectAttributes.addFlashAttribute("error", e.getMessage());
             return "redirect:/connectors/new/auth-source";
@@ -299,6 +300,30 @@ public class ConnectorController {
     @GetMapping("/{id}/edit")
     @PreAuthorize("hasRole('ADMIN')")
     public String editConnectorForm(@PathVariable UUID id, Model model) {
+        String type = connectorService.getConnectorById(id).getConnectorType();
+        if ("AUTH_SOURCE".equals(type)) {
+            if (!model.containsAttribute("connector")) {
+                model.addAttribute("connector", connectorService.authSourceForm(id));
+            }
+            model.addAttribute("action", "/connectors/auth-source/" + id);
+            model.addAttribute("method", "put");
+            model.addAttribute("connectorId", id);
+            // What the identity provider's administrator needs to register ARMS.
+            model.addAttribute("baseUrl", org.springframework.web.servlet.support.ServletUriComponentsBuilder
+                    .fromCurrentContextPath().build().toUriString());
+            model.addAttribute("pageTitle", "Edit Auth Source Connector");
+            return "connector-form-auth";
+        }
+        if ("EMAIL".equals(type)) {
+            if (!model.containsAttribute("connector")) {
+                model.addAttribute("connector", connectorService.emailForm(id));
+            }
+            model.addAttribute("action", "/connectors/email/" + id);
+            model.addAttribute("method", "put");
+            model.addAttribute("connectorId", id);
+            model.addAttribute("pageTitle", "Edit Email (SMTP) Connector");
+            return "connector-form-email";
+        }
         SarmSourceConnector connector = connectorService.getSarmSourceConnector(id);
         SarmConnectorEditRequest request = new SarmConnectorEditRequest();
         request.setId(connector.getId());
@@ -331,6 +356,48 @@ public class ConnectorController {
             redirectAttributes.addFlashAttribute("message", "Connector '" + connector.getName() + "' updated.");
             return "redirect:/connectors";
         } catch (Exception e) {
+            redirectAttributes.addFlashAttribute("error", e.getMessage());
+            return "redirect:/connectors/" + id + "/edit";
+        }
+    }
+
+    /** PUT /connectors/auth-source/{id} */
+    @PutMapping(value = "/auth-source/{id}", produces = MediaType.TEXT_HTML_VALUE)
+    @PreAuthorize("hasRole('ADMIN')")
+    public String updateAuthSourceConnector(@PathVariable UUID id,
+                                            @Valid @ModelAttribute("connector") AuthSourceConnectorCreateRequest request,
+                                            BindingResult result, RedirectAttributes redirectAttributes) {
+        try {
+            if (result.hasErrors()) {
+                throw new IllegalArgumentException(result.getAllErrors().get(0).getDefaultMessage());
+            }
+            AuthSourceConnector connector = connectorService.updateAuthSourceConnector(id, request);
+            redirectAttributes.addFlashAttribute("message", "Auth source connector '" + connector.getName() + "' updated.");
+            return "redirect:/connectors";
+        } catch (Exception e) {
+            request.setClientSecretEncrypted(null); // never round-trip a secret through a redirect
+            redirectAttributes.addFlashAttribute("connector", request);
+            redirectAttributes.addFlashAttribute("error", e.getMessage());
+            return "redirect:/connectors/" + id + "/edit";
+        }
+    }
+
+    /** PUT /connectors/email/{id} */
+    @PutMapping(value = "/email/{id}", produces = MediaType.TEXT_HTML_VALUE)
+    @PreAuthorize("hasRole('ADMIN')")
+    public String updateEmailConnector(@PathVariable UUID id,
+                                       @Valid @ModelAttribute("connector") EmailConnectorCreateRequest request,
+                                       BindingResult result, RedirectAttributes redirectAttributes) {
+        try {
+            if (result.hasErrors()) {
+                throw new IllegalArgumentException(result.getAllErrors().get(0).getDefaultMessage());
+            }
+            EmailConnector connector = connectorService.updateEmailConnector(id, request);
+            redirectAttributes.addFlashAttribute("message", "Email connector '" + connector.getName() + "' updated.");
+            return "redirect:/connectors";
+        } catch (Exception e) {
+            request.setPasswordEncrypted(null);
+            redirectAttributes.addFlashAttribute("connector", request);
             redirectAttributes.addFlashAttribute("error", e.getMessage());
             return "redirect:/connectors/" + id + "/edit";
         }

@@ -167,20 +167,30 @@ It calls `/sarm/v1/capabilities`, `/sarm/v1/ScopeItems` and `/sarm/v1/Decisions`
 | `ARMS_BASE_URL` | *(blank; `http://localhost:8080` in dev)* | Public URL of ARMS. Needed for source systems to send events back; without it they stay synchronous |
 | `ARMS_INTERCEPT_TOKEN` | *(blank)* | Token IdPs present to the Intercept Check. Blank refuses every call |
 | `ARMS_CORS_ORIGINS` | `http://localhost:3000` | Allowed CORS origins |
+| `ARMS_SCHEDULER_ENABLED` | `true` | Open and close runs on their dates, send launch notices and reminders |
+| `ARMS_TIMEZONE` | *(server zone)* | Time zone for run start and end dates, e.g. `America/New_York` |
+| `ARMS_SAML_SP_KEY`, `ARMS_SAML_SP_CERT` | *(blank)* | ARMS's SAML key (PKCS#8 PEM) and certificate, as resource locations such as `file:/run/secrets/saml_sp_key` |
+| `ARMS_FORWARD_HEADERS` | `none` | `framework` behind a TLS-terminating proxy, so single sign-on addresses use the public URL |
 | `ARMS_RATE_LIMIT_ENABLED` | `true` | Enable rate limiting (prod only) |
 | `ARMS_RATE_LIMIT_RPM` | `60` | Requests per minute |
 | `THYMELEAF_CACHE` | `false` (dev) | Enable Thymeleaf cache |
 | `REDIS_HOST` | `localhost` | Redis host (prod only) |
 | `REDIS_PORT` | `6379` | Redis port (prod only) |
 
+## Single sign-on, scheduling and mail
+
+Sign-in through SAML 2.0 or OIDC identity providers, runs that open and close on their
+dates, and launch, reminder and closing mail over SMTP are described in
+[`docs/sso-scheduler-mail.md`](docs/sso-scheduler-mail.md).
+
 ## Default Login
 
 On first startup in prod, a default admin user is seeded:
 
 - **Username**: `admin`
-- **Password**: `admin`
+- **Password**: the `admin_password` secret (`secrets/admin_password.txt`); `admin` only in the `dev` profile
 
-Change the password immediately after first login via the admin UI.
+Change the password after first login via the admin UI.
 
 ## License
 

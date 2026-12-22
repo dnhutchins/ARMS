@@ -34,9 +34,9 @@ jobs:
           path: target/surefire-reports/
 
   round-trip:
-    name: SARM round trip against the bridge
+    name: Demo stack (scheduler, SARM round trip, single sign-on)
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
     env:
       # The bridge commit the round trip was last verified against. Move it deliberately.
       SARM_REF: 974a859
@@ -49,9 +49,16 @@ jobs:
       - name: Start the demo stack
         working-directory: demo
         run: SARM_REPO="$RUNNER_TEMP/SARM" docker compose up --build -d
+      # Order matters: the round trip decides every item the bridge has.
+      - name: Scheduler opens a run and mail is delivered
+        working-directory: demo
+        run: python3 schedule_check.py
       - name: Run the round trip
         working-directory: demo
         run: python3 round_trip.py
+      - name: Sign in over OIDC and SAML
+        working-directory: demo
+        run: SARM_REPO="$RUNNER_TEMP/SARM" docker compose run --rm sso-check
       - name: Show ARMS and bridge logs
         if: failure()
         working-directory: demo

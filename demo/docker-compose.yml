@@ -3,6 +3,7 @@
 #   git clone https://github.com/UVA-IAM/SARM ../../SARM   # or set SARM_REPO
 #   docker compose up --build -d
 #   python3 round_trip.py
+#   docker compose run --rm sso-check                      # SAML and OIDC sign-in, against Keycloak
 #   docker compose down -v                                 # resets both databases
 #
 # Demo credentials only. Do not reuse this file for a deployment.
@@ -28,10 +29,56 @@ services:
       ARMS_BASE_URL: http://localhost:8080
       ARMS_JWT_SECRET: demo-jwt-secret-at-least-32-bytes-long
       ARMS_INTERCEPT_TOKEN: demo-intercept-token
+      # Check for due runs and mail every 5 seconds, so the demo does not wait a minute.
+      ARMS_SCHEDULER_INTERVAL_MS: "5000"
+      ARMS_SCHEDULER_INITIAL_DELAY_MS: "5000"
+      ARMS_SAML_SP_KEY: file:/saml/sp-key.pem
+      ARMS_SAML_SP_CERT: file:/saml/sp-cert.pem
+    volumes:
+      - saml-keys:/saml:ro
     ports: ["8080:8080"]
     depends_on:
       postgres:
         condition: service_healthy
+      saml-keys:
+        condition: service_completed_successfully
+
+  # ARMS's SAML key pair, made fresh for each demo stack so that no private key is committed.
+  saml-keys:
+    image: alpine/openssl
+    entrypoint: ["sh", "-c"]
+    command:
+      - >
+        test -s /saml/sp-key.pem ||
+        (openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj "/CN=ARMS demo SAML SP"
+        -keyout /saml/sp-key.pem -out /saml/sp-cert.pem && chmod 644 /saml/sp-key.pem)
+    volumes:
+      - saml-keys:/saml
+
+  # Catches the mail ARMS sends. Web UI and API on http://localhost:8025.
+  mailpit:
+    image: axllent/mailpit:v1.20
+    ports: ["8025:8025"]
+
+  # An identity provider that speaks both OIDC and SAML, for sso_check.py.
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.0
+    command: ["start-dev"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+    ports: ["8081:8080"]
+
+  # Runs inside the network on purpose: the browser's name for ARMS and Keycloak and
+  # their names for each other must be the same, and here both are the service names.
+  sso-check:
+    image: python:3.12-alpine
+    profiles: ["check"]
+    command: ["python", "-u", "/sso_check.py"]
+    volumes:
+      - ./sso_check.py:/sso_check.py:ro
+      - saml-keys:/saml:ro
+    depends_on: [arms, keycloak]
 
   bridge:
     build: ${SARM_REPO:-../../SARM}/SARM_Bridge_Toolkit/sarm-ss-bridge
@@ -61,3 +108,4 @@ services:
 
 volumes:
   bridge-data:
+  saml-keys:

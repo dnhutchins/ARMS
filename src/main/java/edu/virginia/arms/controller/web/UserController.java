@@ -28,8 +28,12 @@ public class UserController {
 
     private final UserService userService;
 
-    public UserController(UserService userService) {
+    private final edu.virginia.arms.security.sso.SsoRegistrations ssoRegistrations;
+
+    public UserController(UserService userService,
+                          edu.virginia.arms.security.sso.SsoRegistrations ssoRegistrations) {
         this.userService = userService;
+        this.ssoRegistrations = ssoRegistrations;
     }
 
     /**
@@ -125,6 +129,12 @@ public class UserController {
         model.addAttribute("username", user);
         model.addAttribute(emptyResult);
         model.addAttribute("currentPage", "admin-users");
+        var authSources = ssoRegistrations.activeProviders();
+        model.addAttribute("authSources", authSources);
+        // Keep a provider that has since been switched off selectable, so saving the form
+        // does not quietly turn the user into a local account.
+        model.addAttribute("authSourceInactive", user.getAuthSourceId() != null
+                && authSources.stream().noneMatch(source -> source.getId().equals(user.getAuthSourceId())));
         model.addAttribute("pageTitle", "Edit User");
         return "admin/user-form";
     }
@@ -155,6 +165,7 @@ public class UserController {
         try {
             userService.updateUser(id, user.getDisplayName(), user.getEmail(), user.getSarmIdentifier(),
                     roles, user.getEnabled());
+            userService.setAuthSource(id, user.getAuthSourceId());
         } catch (IllegalArgumentException e) {
             redirectAttributes.addFlashAttribute("error", e.getMessage());
             return "redirect:/admin/users/" + id + "/edit";

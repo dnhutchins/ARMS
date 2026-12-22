@@ -39,6 +39,8 @@ import edu.virginia.arms.dto.response.ScopeItemDeltaItem;
 import edu.virginia.arms.dto.response.SarmCapabilitiesResponse;
 import edu.virginia.arms.dto.response.SarmScopeItem;
 import edu.virginia.arms.entity.AuthSourceConnector;
+import edu.virginia.arms.security.sso.SsoRegistrations;
+import edu.virginia.arms.security.sso.SsoSettings;
 import edu.virginia.arms.entity.CertifierSourceConnector;
 import edu.virginia.arms.entity.EmailConnector;
 import edu.virginia.arms.repository.AuthSourceConnectorRepository;
@@ -1082,11 +1084,13 @@ public class ConnectorService {
         connector.setDescription(request.getDescription());
         connector.setSmtpHost(request.getSmtpHost());
         if (request.getSmtpPort() != null) connector.setSmtpPort(request.getSmtpPort());
-        if (request.getSmtpTls() != null) connector.setSmtpTls(request.getSmtpTls());
+        // An unchecked box arrives as null, so null means "off" here, not "unchanged".
+        connector.setSmtpTls(Boolean.TRUE.equals(request.getSmtpTls()));
         connector.setFromAddress(request.getFromAddress());
         connector.setFromName(request.getFromName());
         connector.setUsername(request.getUsername());
-        if (request.getPasswordEncrypted() != null) connector.setPasswordEncrypted(request.getPasswordEncrypted());
+        // The stored password is never sent to the browser, so a blank field means "keep it".
+        if (hasText(request.getPasswordEncrypted())) connector.setPasswordEncrypted(request.getPasswordEncrypted());
         if (request.getStatus() != null) connector.setStatus(Connector.Status.valueOf(request.getStatus()));
         connector = emailConnectorRepository.save(connector);
         log.info("Updated email connector: {}", connector.getName());
@@ -1211,6 +1215,8 @@ public class ConnectorService {
                 .scopes(request.getScopes())
                 .status(Connector.Status.valueOf(request.getStatus() != null ? request.getStatus() : "ACTIVE"))
                 .build();
+        applySsoSettings(connector, request);
+        requireUsableAuthSource(connector);
         connector = authSourceRepository.save(connector);
         log.info("Registered auth source connector: {} (subtype: {})", connector.getName(), connector.getSubType());
         return connector;
@@ -1227,14 +1233,105 @@ public class ConnectorService {
         connector.setMetadataXml(request.getMetadataXml());
         connector.setDiscoveryUrl(request.getDiscoveryUrl());
         connector.setClientId(request.getClientId());
-        connector.setClientSecretEncrypted(request.getClientSecretEncrypted());
+        // The stored secret is never sent to the browser, so a blank field means "keep it".
+        if (hasText(request.getClientSecretEncrypted())) {
+            connector.setClientSecretEncrypted(request.getClientSecretEncrypted());
+        }
         connector.setCallbackUrl(request.getCallbackUrl());
         connector.setIssuer(request.getIssuer());
         connector.setScopes(request.getScopes());
         if (request.getStatus() != null) connector.setStatus(Connector.Status.valueOf(request.getStatus()));
+        applySsoSettings(connector, request);
+        requireUsableAuthSource(connector);
         connector = authSourceRepository.save(connector);
         log.info("Updated auth source connector: {}", connector.getName());
         return connector;
+    }
+
+    /** Copy the form's user-mapping fields into the connector's config JSON. */
+    private void applySsoSettings(AuthSourceConnector connector, AuthSourceConnectorCreateRequest request) {
+        Map<String, Object> config = new HashMap<>(connector.getConfig() != null ? connector.getConfig() : Map.of());
+        config.put(SsoSettings.USERNAME_ATTRIBUTE, trimmed(request.getUsernameAttribute()));
+        config.put(SsoSettings.EMAIL_ATTRIBUTE, trimmed(request.getEmailAttribute()));
+        config.put(SsoSettings.DISPLAY_NAME_ATTRIBUTE, trimmed(request.getDisplayNameAttribute()));
+        config.put(SsoSettings.ROLES_ATTRIBUTE, trimmed(request.getRolesAttribute()));
+        config.put(SsoSettings.ROLE_MAPPING, SsoSettings.parseRoleMapping(request.getRoleMapping()));
+        List<String> defaults = request.getDefaultRoles() != null ? request.getDefaultRoles() : List.of();
+        defaults.forEach(edu.virginia.arms.entity.enums.UserRole::valueOf); // rejects an unknown role
+        config.put(SsoSettings.DEFAULT_ROLES, new ArrayList<>(defaults));
+        config.put(SsoSettings.AUTO_PROVISION, !Boolean.FALSE.equals(request.getAutoProvision()));
+        config.put(SsoSettings.SARM_IDENTIFIER_ATTRIBUTE, trimmed(request.getSarmIdentifierAttribute()));
+        config.put(SsoSettings.SARM_IDENTIFIER_TEMPLATE, trimmed(request.getSarmIdentifierTemplate()));
+        connector.setConfig(config);
+    }
+
+    /** Say at save time what would otherwise only fail when someone tries to sign in. */
+    private void requireUsableAuthSource(AuthSourceConnector connector) {
+        if (SsoRegistrations.isOidc(connector)) {
+            if (!hasText(connector.getIssuer()) && !hasText(connector.getDiscoveryUrl())) {
+                throw new IllegalArgumentException("An OIDC provider needs an issuer or a discovery URL.");
+            }
+            if (!hasText(connector.getClientId())) {
+                throw new IllegalArgumentException("An OIDC provider needs a client ID.");
+            }
+        } else if (SsoRegistrations.isSaml(connector)) {
+            if (!hasText(connector.getMetadataUrl()) && !hasText(connector.getMetadataXml())) {
+                throw new IllegalArgumentException("A SAML provider needs a metadata URL or metadata XML.");
+            }
+        } else {
+            throw new IllegalArgumentException("Type must be OIDC or SAML2.");
+        }
+    }
+
+    /** The edit form's view of an auth source. The client secret is never sent back. */
+    @Transactional(readOnly = true)
+    public AuthSourceConnectorCreateRequest authSourceForm(UUID id) {
+        AuthSourceConnector connector = getAuthSourceConnector(id);
+        SsoSettings settings = SsoSettings.of(connector);
+        AuthSourceConnectorCreateRequest form = new AuthSourceConnectorCreateRequest();
+        form.setName(connector.getName());
+        form.setDescription(connector.getDescription());
+        form.setSubType(SsoRegistrations.isSaml(connector) ? "SAML2" : "OIDC");
+        form.setProviderName(connector.getProviderName());
+        form.setMetadataUrl(connector.getMetadataUrl());
+        form.setMetadataXml(connector.getMetadataXml());
+        form.setDiscoveryUrl(connector.getDiscoveryUrl());
+        form.setClientId(connector.getClientId());
+        form.setIssuer(connector.getIssuer());
+        form.setScopes(connector.getScopes());
+        form.setStatus(connector.getStatus().name());
+        form.setUsernameAttribute(settings.usernameAttribute());
+        form.setEmailAttribute(settings.emailAttribute());
+        form.setDisplayNameAttribute(settings.displayNameAttribute());
+        form.setRolesAttribute(settings.rolesAttribute());
+        form.setRoleMapping(SsoSettings.formatRoleMapping(
+                connector.getConfig() != null ? connector.getConfig().get(SsoSettings.ROLE_MAPPING) : null));
+        form.setDefaultRoles(new ArrayList<>(settings.defaultRoles().stream().map(Enum::name).toList()));
+        form.setAutoProvision(settings.autoProvision());
+        form.setSarmIdentifierAttribute(settings.sarmIdentifierAttribute());
+        form.setSarmIdentifierTemplate(settings.sarmIdentifierTemplate());
+        return form;
+    }
+
+    /** The edit form's view of an email connector. The password is never sent back. */
+    @Transactional(readOnly = true)
+    public EmailConnectorCreateRequest emailForm(UUID id) {
+        EmailConnector connector = getEmailConnector(id);
+        EmailConnectorCreateRequest form = new EmailConnectorCreateRequest();
+        form.setName(connector.getName());
+        form.setDescription(connector.getDescription());
+        form.setSmtpHost(connector.getSmtpHost());
+        form.setSmtpPort(connector.getSmtpPort());
+        form.setSmtpTls(connector.getSmtpTls());
+        form.setFromAddress(connector.getFromAddress());
+        form.setFromName(connector.getFromName());
+        form.setUsername(connector.getUsername());
+        form.setStatus(connector.getStatus().name());
+        return form;
+    }
+
+    private static String trimmed(String value) {
+        return value == null ? "" : value.trim();
     }
 
     @Transactional
