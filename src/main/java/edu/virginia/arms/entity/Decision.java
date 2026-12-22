@@ -2,7 +2,6 @@ package edu.virginia.arms.entity;
 
 import jakarta.persistence.*;
 import lombok.*;
-import org.hibernate.annotations.CreationTimestamp;
 
 import java.time.Instant;
 import java.util.UUID;
@@ -30,7 +29,7 @@ public class Decision extends BaseEntity {
     /**
      * The decision value: approve, revoke, remove, defer, abstain, flag_for_review
      */
-    @Column(name = "decision", nullable = false, length = 50)
+    @Column(name = "decision", nullable = false, length = 255)
     private String decision;
 
     /**
@@ -42,7 +41,6 @@ public class Decision extends BaseEntity {
     /**
      * When the decision was made (RFC3339).
      */
-    @CreationTimestamp
     @Column(name = "decided_at", nullable = false, updatable = false)
     private Instant decidedAt;
 
@@ -67,6 +65,10 @@ public class Decision extends BaseEntity {
     /**
      * If the certifier was acting on behalf of another person.
      */
+    /** The run this decision was made in. AE-internal; never sent on the wire (§3.4). */
+    @Column(name = "campaign_run_id")
+    private UUID campaignRunId;
+
     @Column(name = "delegated_from", length = 255)
     private String delegatedFrom;
 
@@ -82,6 +84,7 @@ public class Decision extends BaseEntity {
                 .scopeItemId(scopeItemId)
                 .decision(decision)
                 .certifierId(certifierId)
+                .decidedAt(Instant.now())
                 .channel(channel)
                 .comment(comment)
                 .campaignId(campaignId != null ? UUID.fromString(campaignId) : null)

@@ -1,5 +1,6 @@
 package edu.virginia.arms.controller.api;
 
+import org.springframework.security.access.prepost.PreAuthorize;
 import edu.virginia.arms.dto.response.InterceptCheckResponse;
 import edu.virginia.arms.service.InterceptService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -33,6 +34,7 @@ public class InterceptController {
     private final InterceptService interceptService;
 
     @Operation(summary = "Check if a user has pending attestations")
+    @PreAuthorize("hasAnyRole('ADMIN', 'CAMPAIGN_MANAGER', 'AUDITOR')")
     @GetMapping("/check")
     public ResponseEntity<InterceptCheckResponse> check(
             @RequestParam String subject,

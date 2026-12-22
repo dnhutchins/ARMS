@@ -42,9 +42,16 @@ management:
 # ARMS-specific
 arms:
   # Public base URL of this ARMS deployment, used to build absolute redirect
-  # targets in the SARM Intercept Check response (§6.3). Falls back to the
-  # request-derived URL when left blank.
+  # targets in the SARM Intercept Check response (§6.3), and as the event return
+  # channel declared to Source Systems (§4.7). When blank, redirects fall back to the
+  # request URL and no return channel is declared, so every source stays synchronous.
   base-url: ${ARMS_BASE_URL:}
+  intercept:
+    # Bearer token trusted IdPs present to GET /sarm/v1/Intercept/check (§11.3).
+    # Blank refuses every call; IdPs fail open.
+    token: ${ARMS_INTERCEPT_TOKEN:}
+  events:
+    reconcile-interval-ms: 30000
   jwt:
     secret: ${ARMS_JWT_SECRET:change-me-in-production-use-a-long-random-string}
     expiration-ms: ${ARMS_JWT_EXPIRATION:86400000}

@@ -159,12 +159,13 @@ public class UserService {
      * @param username  unique login name
      * @param displayName human-readable display name
      * @param email     optional email address
+     * @param sarmIdentifier the id Source Systems use for this person as a certifier, if not the username
      * @param password  plain-text password (will be hashed)
      * @param roles     set of roles to assign
      * @return the created user
      * @throws IllegalArgumentException if username already exists
      */
-    public User createUser(String username, String displayName, String email,
+    public User createUser(String username, String displayName, String email, String sarmIdentifier,
                            String password, Set<UserRole> roles) {
         if (userRepository.findByUsernameAndDeletedAtIsNull(username).isPresent()) {
             throw new IllegalArgumentException("Username already exists: " + username);
@@ -175,6 +176,7 @@ public class UserService {
                 .encodedPassword(passwordEncoder().encode(password))
                 .displayName(displayName)
                 .email(email)
+                .sarmIdentifier(blankToNull(sarmIdentifier))
                 .enabled(true)
                 .roles(new java.util.ArrayList<>(roles))
                 .build();
@@ -188,16 +190,18 @@ public class UserService {
      * @param id          user UUID
      * @param displayName new display name
      * @param email       new email
+     * @param sarmIdentifier the id Source Systems use for this person as a certifier
      * @param roles       new role set
      * @param enabled     new enabled status
      */
-    public void updateUser(UUID id, String displayName, String email,
+    public void updateUser(UUID id, String displayName, String email, String sarmIdentifier,
                            Set<UserRole> roles, Boolean enabled) {
         User user = userRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("User not found: " + id));
 
         user.setDisplayName(displayName);
         user.setEmail(email);
+        user.setSarmIdentifier(blankToNull(sarmIdentifier));
         user.setRoles(new java.util.ArrayList<>(roles));
         user.setEnabled(enabled);
         userRepository.save(user);
@@ -281,6 +285,11 @@ public class UserService {
      */
     public java.util.Optional<User> getUserById(UUID id) {
         return userRepository.findById(id);
+    }
+
+    /** NULL rather than "", so the unique index does not make blank identifiers collide. */
+    private static String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
     }
 
     // ── End CRUD operations ──────────────────────────────────────────────────────

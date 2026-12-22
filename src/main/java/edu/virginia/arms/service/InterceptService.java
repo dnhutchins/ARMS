@@ -2,258 +2,154 @@ package edu.virginia.arms.service;
 
 import edu.virginia.arms.dto.response.InterceptCheckResponse;
 import edu.virginia.arms.dto.response.SarmInterceptResponse;
-import edu.virginia.arms.entity.*;
+import edu.virginia.arms.entity.Campaign;
+import edu.virginia.arms.entity.CampaignRun;
+import edu.virginia.arms.entity.ScopeItem;
 import edu.virginia.arms.entity.enums.InterceptBehavior;
-import edu.virginia.arms.repository.*;
+import edu.virginia.arms.repository.CampaignRunRepository;
+import edu.virginia.arms.repository.ScopeItemRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.Instant;
-import java.util.*;
-import java.util.stream.Collectors;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 
 /**
- * Service for the Intercept Check API (SARM spec §6).
- * Performance target: p99 < 500ms. Must fail-open.
- * Uses Redis cache to meet latency requirements.
+ * Intercept Check (§6): does the person logging in have attestations waiting <em>for them to
+ * make</em>? The {@code subject} parameter is the authenticating principal, i.e. the
+ * certifier. It is not a ScopeItem's subjectId, which names the person being reviewed.
  */
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class InterceptService {
 
+    private static final String CACHE_KEY_PREFIX = "intercept:verdict:";
+    private static final int CACHE_TTL_SECONDS = 60; // §6.4 upper bound
+    private static final String MESSAGE = "You have access reviews waiting.";
+
     private final ScopeItemRepository scopeItemRepository;
     private final CampaignRunRepository campaignRunRepository;
-    private final CampaignRepository campaignRepository;
+    private final CertifierIdentityService certifierIdentity;
     private final CacheService cacheService;
 
-    private static final String CACHE_KEY_PREFIX = "intercept:";
-    private static final int CACHE_TTL_SECONDS = 60; // SARM spec §6.4 recommends up to 60s TTL
-
     /**
-     * SARM v0.3-compliant intercept check (§6). Returns a single aggregate action
-     * verdict, reconciling items across the subject's internal campaigns to the
-     * MOST RESTRICTIVE applicable action (§6.3). Never exposes campaign structure.
-     * Fails open (returns "none") on any error (§6.4, §11.4).
-     *
-     * @param subject     the authenticating principal identifier (required)
-     * @param audience    the SP/RP being authenticated to (optional; scopes relevance)
-     * @param redirectBase absolute base URL for building the redirect target
+     * One aggregate verdict across the certifier's campaigns, taking the most restrictive.
+     * Fails open on any error (§6.4, §11.4).
      */
     @Transactional(readOnly = true)
     public SarmInterceptResponse checkInterceptVerdict(String subject, String audience, String redirectBase) {
-        String cacheKey = CACHE_KEY_PREFIX + "verdict:" + subject + ":" + (audience != null ? audience : "none");
+        String cacheKey = CACHE_KEY_PREFIX + subject + ":" + (audience != null ? audience : "none");
         try {
             SarmInterceptResponse cached = cacheService.get(cacheKey, SarmInterceptResponse.class);
             if (cached != null) {
-                log.debug("Cache hit for SARM intercept verdict: {}", subject);
                 return cached;
             }
         } catch (Exception e) {
-            log.warn("Cache read failed for verdict, proceeding without cache: {}", e.getMessage());
+            log.debug("Intercept cache unavailable: {}", e.getMessage());
         }
 
+        SarmInterceptResponse verdict;
         try {
-            SarmInterceptResponse verdict = computeVerdict(subject, audience, redirectBase);
-            try {
-                cacheService.put(cacheKey, verdict, CACHE_TTL_SECONDS);
-            } catch (Exception e) {
-                log.warn("Cache write failed for verdict: {}", e.getMessage());
-            }
-            return verdict;
+            verdict = computeVerdict(subject, audience, redirectBase);
         } catch (Exception e) {
-            // MUST fail open (SARM §6.4, §11.4)
-            log.error("SARM intercept verdict failed for subject {}: {}. Failing open.", subject, e.getMessage());
+            log.error("Intercept check failed for {}; failing open: {}", subject, e.getMessage());
             return SarmInterceptResponse.none();
         }
+
+        // Never cache redirect_required: someone who has just finished their reviews would be
+        // sent back to an empty list on every login until the entry expired.
+        if (!SarmInterceptResponse.ACTION_REDIRECT_REQUIRED.equals(verdict.getAction())) {
+            cacheService.put(cacheKey, verdict, CACHE_TTL_SECONDS);
+        }
+        return verdict;
     }
 
     private SarmInterceptResponse computeVerdict(String subject, String audience, String redirectBase) {
-        List<ScopeItem> pendingItems = scopeItemRepository.findBySubjectIdAndActiveRun(subject);
-        if (pendingItems.isEmpty()) {
-            return SarmInterceptResponse.none();
-        }
-
-        // Reconcile across the subject's campaigns to the most restrictive action.
-        // Rank: required (2) > optional (1) > none (0).
-        int bestRank = 0;
         UUID redirectCampaignId = null;
-        String message = null;
-        boolean anyRelevant = false;
+        boolean required = false;
 
-        Map<UUID, List<ScopeItem>> byCampaign = pendingItems.stream()
-                .collect(Collectors.groupingBy(si -> si.getCampaign().getId()));
-
-        for (var entry : byCampaign.entrySet()) {
-            UUID campaignId = entry.getKey();
-            Campaign campaign = campaignRepository.findById(campaignId).orElse(null);
-            if (campaign == null || !Boolean.TRUE.equals(campaign.getActive())) continue;
-
-            // Audience scoping: if the campaign declares relevant audiences and the
-            // supplied audience is not among them, this campaign does not apply (§6.2).
-            if (audience != null && campaign.getContextData() != null) {
-                Object relevantAudiences = campaign.getContextData().get("audiences");
-                if (relevantAudiences instanceof List<?> urls && !urls.isEmpty()
-                        && urls.stream().noneMatch(u -> u.toString().equals(audience))) {
-                    continue;
-                }
+        for (Map.Entry<Campaign, List<ScopeItem>> entry : pendingByCampaign(subject).entrySet()) {
+            Campaign campaign = entry.getKey();
+            if (!appliesTo(campaign, audience)) {
+                continue;
             }
-
-            anyRelevant = true;
-            int rank = actionRank(interceptBehaviorFor(campaign));
-            if (rank > bestRank) {
-                bestRank = rank;
-                redirectCampaignId = campaignId;
-                message = campaign.getName() != null
-                        ? "You have access reviews waiting for " + campaign.getName() + "."
-                        : "You have access reviews waiting.";
+            boolean campaignRequires = behaviorOf(campaign) == InterceptBehavior.REQUIRE_COMPLETION;
+            if (redirectCampaignId == null || (campaignRequires && !required)) {
+                redirectCampaignId = campaign.getId();
+                required = campaignRequires;
             }
         }
 
-        if (!anyRelevant || bestRank == 0) {
+        if (redirectCampaignId == null) {
             return SarmInterceptResponse.none();
         }
-
-        String action = bestRank == 2
-                ? SarmInterceptResponse.ACTION_REDIRECT_REQUIRED
-                : SarmInterceptResponse.ACTION_REDIRECT_OPTIONAL;
-
-        // redirectUrl is load-bearing and REQUIRED for both redirect actions (§6.3).
         String base = redirectBase != null ? redirectBase.replaceAll("/+$", "") : "";
-        String redirectUrl = base + "/attest/intercept/" + redirectCampaignId;
-
         return SarmInterceptResponse.builder()
-                .action(action)
-                .redirectUrl(redirectUrl)
-                .message(message)
+                .action(required ? SarmInterceptResponse.ACTION_REDIRECT_REQUIRED
+                        : SarmInterceptResponse.ACTION_REDIRECT_OPTIONAL)
+                .redirectUrl(base + "/attest/intercept/" + redirectCampaignId)
+                .message(MESSAGE) // No campaign names or counts: the IdP must not see them (§6.3).
                 .build();
     }
 
-    /** Resolve the campaign's intercept behavior, defaulting to ADVISORY. */
-    private InterceptBehavior interceptBehaviorFor(Campaign campaign) {
-        if (campaign.getContextData() != null && campaign.getContextData().get("interceptBehavior") != null) {
-            try {
-                return InterceptBehavior.valueOf(campaign.getContextData().get("interceptBehavior").toString());
-            } catch (IllegalArgumentException ignored) {
-                // fall through to default
-            }
-        }
-        return InterceptBehavior.ADVISORY;
-    }
-
-    /** Map an intercept behavior to a verdict rank (0=none, 1=optional, 2=required). */
-    private int actionRank(InterceptBehavior behavior) {
-        return switch (behavior) {
-            case REQUIRE_COMPLETION -> 2;
-            case ALLOW_DEFERRAL, ADVISORY -> 1;
-        };
-    }
-
-    /**
-     * Checks if a user has pending attestations (SARM spec §6).
-     * Caches results for up to 60 seconds. Fails open on error.
-     */
+    /** Campaign detail for ARMS's own staff-only API. Never exposed to an IdP. */
     @Transactional(readOnly = true)
     public InterceptCheckResponse checkIntercept(String subject, String audience) {
-        // Try cache first (SARM §6.4: caching with TTL up to 60s recommended)
-        String cacheKey = CACHE_KEY_PREFIX + subject + ":" + (audience != null ? audience : "none");
-        try {
-            CachedIntercept cached = cacheService.get(cacheKey, CachedIntercept.class);
-            if (cached != null) {
-                log.debug("Cache hit for intercept check: {}", subject);
-                return cached.toResponse();
-            }
-        } catch (Exception e) {
-            log.warn("Cache read failed, proceeding without cache: {}", e.getMessage());
-        }
-
-        try {
-            InterceptCheckResponse response = doCheckIntercept(subject, audience);
-            cacheService.put(cacheKey, new CachedIntercept(response.isHasPendingItems(), response.getItemCount(), response.getCampaigns()), CACHE_TTL_SECONDS);
-            return response;
-        } catch (Exception e) {
-            // MUST fail open (SARM §11.4)
-            log.error("Intercept check failed for subject {}: {}. Failing open.", subject, e.getMessage());
-            return InterceptCheckResponse.empty();
-        }
-    }
-
-    private InterceptCheckResponse doCheckIntercept(String subject, String audience) {
-        // Find pending scope items for this subject (eppn)
-        List<ScopeItem> pendingItems = scopeItemRepository.findBySubjectIdAndActiveRun(subject);
-
-        if (pendingItems.isEmpty()) {
-            return InterceptCheckResponse.empty();
-        }
-
-        // Group by campaign
-        Map<UUID, List<ScopeItem>> byCampaign = pendingItems.stream()
-                .collect(Collectors.groupingBy(
-                        si -> si.getCampaign().getId()));
-
-        List<InterceptCheckResponse.CampaignInfo> campaignInfos = new ArrayList<>();
-
-        for (var entry : byCampaign.entrySet()) {
-            UUID campaignId = entry.getKey();
-            List<ScopeItem> items = entry.getValue();
-
-            Campaign campaign = campaignRepository.findById(campaignId).orElse(null);
-            if (campaign == null || !Boolean.TRUE.equals(campaign.getActive())) continue;
-
-            // Check audience relevance if specified
-            boolean audienceRelevant = true;
-            if (audience != null && campaign.getContextData() != null) {
-                Object relevantAudiences = campaign.getContextData().get("audiences");
-                if (relevantAudiences instanceof List<?> urls) {
-                    audienceRelevant = urls.stream()
-                            .anyMatch(u -> u.toString().equals(audience));
-                }
-            }
-
-            // Use campaign-level intercept behavior (campaign default)
-            InterceptBehavior behavior = InterceptBehavior.ADVISORY;
-            if (campaign.getContextData() != null && campaign.getContextData().get("interceptBehavior") != null) {
-                try {
-                    behavior = InterceptBehavior.valueOf(
-                            campaign.getContextData().get("interceptBehavior").toString());
-                } catch (IllegalArgumentException e) {
-                    // Fall back to default
-                }
-            }
-
-            campaignInfos.add(InterceptCheckResponse.CampaignInfo.builder()
-                    .campaignId(campaignId)
+        List<InterceptCheckResponse.CampaignInfo> campaigns = new ArrayList<>();
+        int itemCount = 0;
+        for (Map.Entry<Campaign, List<ScopeItem>> entry : pendingByCampaign(subject).entrySet()) {
+            Campaign campaign = entry.getKey();
+            itemCount += entry.getValue().size();
+            campaigns.add(InterceptCheckResponse.CampaignInfo.builder()
+                    .campaignId(campaign.getId())
                     .campaignName(campaign.getName())
-                    .itemCount(items.size())
-                    .behavior(behavior != null ? behavior.name() : null)
-                    .audienceRelevant(audienceRelevant)
-                    .redirectUrl("/attest/intercept/" + campaignId)
+                    .itemCount(entry.getValue().size())
+                    .behavior(behaviorOf(campaign).name())
+                    .audienceRelevant(appliesTo(campaign, audience))
+                    .redirectUrl("/attest/intercept/" + campaign.getId())
                     .build());
         }
-
         return InterceptCheckResponse.builder()
-                .hasPendingItems(!campaignInfos.isEmpty())
-                .itemCount(pendingItems.size())
-                .campaigns(campaignInfos)
+                .hasPendingItems(!campaigns.isEmpty())
+                .itemCount(itemCount)
+                .campaigns(campaigns)
                 .build();
     }
 
-    /**
-     * Cached intercept check result.
-     */
-    public record CachedIntercept(
-            boolean hasPendingItems,
-            int itemCount,
-            List<InterceptCheckResponse.CampaignInfo> campaigns
-    ) {
-        public InterceptCheckResponse toResponse() {
-            return InterceptCheckResponse.builder()
-                    .hasPendingItems(hasPendingItems)
-                    .itemCount(itemCount)
-                    .campaigns(campaigns)
-                    .build();
+    private Map<Campaign, List<ScopeItem>> pendingByCampaign(String subject) {
+        Map<UUID, Campaign> campaigns = new LinkedHashMap<>();
+        Map<UUID, List<ScopeItem>> items = new LinkedHashMap<>();
+        for (ScopeItem item : scopeItemRepository.findPendingForCertifier(certifierIdentity.identifierFor(subject))) {
+            UUID id = item.getCampaign().getId();
+            campaigns.putIfAbsent(id, item.getCampaign());
+            items.computeIfAbsent(id, k -> new ArrayList<>()).add(item);
         }
+        Map<Campaign, List<ScopeItem>> result = new LinkedHashMap<>();
+        campaigns.forEach((id, campaign) -> result.put(campaign, items.get(id)));
+        return result;
+    }
+
+    /** A campaign that lists audiences applies only to those; otherwise it applies to all (§6.2). */
+    private boolean appliesTo(Campaign campaign, String audience) {
+        if (audience == null || campaign.getContextData() == null) {
+            return true;
+        }
+        Object audiences = campaign.getContextData().get("audiences");
+        return !(audiences instanceof List<?> list) || list.isEmpty()
+                || list.stream().anyMatch(a -> audience.equals(String.valueOf(a)));
+    }
+
+    /** Intercept behavior has been configured per run since migration V8. */
+    private InterceptBehavior behaviorOf(Campaign campaign) {
+        return campaignRunRepository
+                .findFirstByCampaignIdAndStateAndDeletedAtIsNullOrderByStartedAtDesc(campaign.getId(), "active")
+                .map(CampaignRun::getInterceptBehavior)
+                .orElse(InterceptBehavior.ADVISORY);
     }
 }

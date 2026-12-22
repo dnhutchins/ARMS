@@ -29,8 +29,7 @@
                 <dt>Decision</dt>
                 <dd>
                     <span class="badge-arms"
-                          th:classappend="${decision.decision == 'APPROVE'} ? 'badge-arms-active' : 'badge-arms-pending'"
-                          th:text="${decision.decision}">DECISION</span>
+                          th:text="${decisionLabels.containsKey(decision.decision)} ? ${decisionLabels.get(decision.decision)} : ${decision.decision}">DECISION</span>
                 </dd>
                 <dt>Certifier</dt>
                 <dd th:text="${decision.certifierId}">—</dd>
@@ -53,8 +52,6 @@
         </div>
         <div class="arms-card-body">
             <div class="arms-dl">
-                <dt>Type</dt>
-                <dd><span class="badge-arms badge-arms-info" th:text="${item.subjectType}">TYPE</span></dd>
                 <dt>Resource</dt>
                 <dd th:text="${item.resourceLabel ?: '—'}">—</dd>
                 <dt>Assigned Certifier</dt>
@@ -62,17 +59,25 @@
                 <dt>Due Date</dt>
                 <dd th:if="${item.dueDate != null}" th:text="${#temporals.format(item.dueDate, 'MMM dd, yyyy HH:mm')}">—</dd>
                 <dd th:if="${item.dueDate == null}" class="text-muted">No due date</dd>
+                <th:block th:each="entry : ${context}">
+                    <dt th:text="${entry.key}">Context</dt>
+                    <dd th:text="${entry.value}">—</dd>
+                </th:block>
             </div>
         </div>
     </div>
 
     <!-- Decision form -->
-    <div class="arms-card" style="max-width:600px;">
+    <div class="arms-card" style="max-width:600px;" th:unless="${item.isDecided()}">
         <div class="arms-card-header">
             <h3 class="arms-card-title"><i class="bi bi-pen"></i> Record Decision</h3>
         </div>
         <div class="arms-card-body">
             <form th:action="@{/attest/{id}/decide(id=${item.id})}" method="post">
+                <p th:if="${onBehalf}" class="mb-3">
+                    You are deciding as an administrator on behalf of
+                    <strong th:text="${item.assignedCertifierId}">the certifier</strong>. The record will show both.
+                </p>
                 <p th:if="${decisionPrompt}" class="mb-3" th:text="${decisionPrompt}">Prompt</p>
                 <div class="mb-3">
                     <label for="decision" class="form-label">Decision *</label>
@@ -85,7 +90,7 @@
                 </div>
                 <div class="mb-3">
                     <label for="comment" class="form-label">Comment <span class="text-muted">(optional)</span></label>
-                    <textarea id="comment" name="comment" class="form-control" rows="3"
+                    <textarea id="comment" name="comment" class="form-control" rows="3" maxlength="2000"
                               placeholder="Reason for your decision..."></textarea>
                 </div>
                 <button type="submit" class="btn-arms btn-arms-orange">

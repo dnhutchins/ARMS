@@ -21,7 +21,7 @@ import java.util.UUID;
  */
 @Entity
 @Table(name = "arms_sarm_events", indexes = {
-    @Index(name = "idx_sarm_events_event_id", columnList = "event_id", unique = true),
+    @Index(name = "uq_sarm_events_connector_event", columnList = "connector_id,event_id", unique = true),
     @Index(name = "idx_sarm_events_type", columnList = "event_type"),
     @Index(name = "idx_sarm_events_received", columnList = "received_at")
 })
@@ -36,8 +36,12 @@ public class SarmEventLog {
     @Column(name = "id", updatable = false, nullable = false)
     private UUID id;
 
+    /** Source System the event came from, established by its return-channel token. */
+    @Column(name = "connector_id")
+    private UUID connectorId;
+
     /** Source-System-supplied event id — the idempotency key (§7.3). */
-    @Column(name = "event_id", nullable = false, length = 255, unique = true)
+    @Column(name = "event_id", nullable = false, length = 255)
     private String eventId;
 
     /** Opaque, Source-System-determined event type (§7.2). */

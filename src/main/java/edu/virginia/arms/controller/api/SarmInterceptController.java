@@ -31,8 +31,8 @@ import java.util.concurrent.TimeUnit;
  *
  * NOTE: This is the standardized SARM wire endpoint. ARMS's internal,
  * richer intercept endpoint remains at /arms/api/v1/intercept/check for the
- * ARMS UI. Per §11.3 this endpoint should only be callable by trusted IdPs;
- * production deployments should restrict it by client IP or require mTLS.
+ * ARMS UI. Per §11.3 only trusted IdPs may call this endpoint: callers present the bearer
+ * token configured as arms.intercept.token, and with none configured every call gets 401.
  */
 @Slf4j
 @RestController
@@ -69,8 +69,13 @@ public class SarmInterceptController {
         log.debug("SARM intercept check for {} took {}ms (audience: {}) -> {}",
                 subject, elapsed, audience, response.getAction());
 
+        // redirect_required must be re-checked every time, or a user who has just finished
+        // would be sent back until the cached verdict expired.
+        CacheControl cache = SarmInterceptResponse.ACTION_REDIRECT_REQUIRED.equals(response.getAction())
+                ? CacheControl.noStore()
+                : CacheControl.maxAge(60, TimeUnit.SECONDS).cachePrivate();
         return ResponseEntity.ok()
-                .cacheControl(CacheControl.maxAge(60, TimeUnit.SECONDS).cachePrivate())
+                .cacheControl(cache)
                 .header("X-ARMS-Latency", String.valueOf(elapsed))
                 .body(response);
     }

@@ -304,7 +304,7 @@ public class ConnectorController {
         request.setId(connector.getId());
         request.setName(connector.getName());
         request.setBaseUrl(connector.getBaseUrl());
-        request.setBearerToken(connector.getBearerToken());
+        // The stored token is never sent to the browser; a blank field keeps it.
         request.setStatus(connector.getStatus().name());
         addEditFormAttrs(model, id);
         model.addAttribute("connector", request);

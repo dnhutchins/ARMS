@@ -1,0 +1,63 @@
+# ARMS against the real SARM Source System bridge, end to end.
+#
+#   git clone https://github.com/UVA-IAM/SARM ../../SARM   # or set SARM_REPO
+#   docker compose up --build -d
+#   python3 round_trip.py
+#   docker compose down -v                                 # resets both databases
+#
+# Demo credentials only. Do not reuse this file for a deployment.
+name: arms-demo
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: arms
+      POSTGRES_USER: arms
+      POSTGRES_PASSWORD: arms
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U arms"]
+      interval: 3s
+      retries: 20
+
+  arms:
+    build: ..
+    environment:
+      SPRING_PROFILES_ACTIVE: dev
+      DB_HOST: postgres
+      ARMS_BASE_URL: http://localhost:8080
+      ARMS_JWT_SECRET: demo-jwt-secret-at-least-32-bytes-long
+      ARMS_INTERCEPT_TOKEN: demo-intercept-token
+    ports: ["8080:8080"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  bridge:
+    build: ${SARM_REPO:-../../SARM}/SARM_Bridge_Toolkit/sarm-ss-bridge
+    # Seed on every start: INSERT OR IGNORE, so it never overwrites existing rows.
+    command: ["sh", "-c", "python -m app.seed.seed && exec uvicorn app.main:app --host 0.0.0.0 --port 8000"]
+    environment:
+      SARM_DATABASE_URL: sqlite:////app/data/sample.sqlite
+      SARM_CONFIG: /app/config.example.yaml
+      SARM_DECISIONS_SYNC_MODE: async
+      SARM_DECISIONS_REPLAY_DISPOSITION: disallow
+    volumes:
+      - bridge-data:/app/data
+      - ${SARM_REPO:-../../SARM}/SARM_Bridge_Toolkit/sarm-ss-bridge/config.example.yaml:/app/config.example.yaml:ro
+    ports: ["8090:8000"]
+
+  # The bridge answers 202 and stores the return channel, but has no code to deliver the
+  # completion event. This stands in for that step until the bridge implements it.
+  completion-relay:
+    image: python:3.12-alpine
+    command: ["python", "-u", "/relay.py", "/data/sample.sqlite"]
+    volumes:
+      - ./completion_relay.py:/relay.py:ro
+      - bridge-data:/data:ro
+    network_mode: "service:arms" # so that http://localhost:8080 means ARMS here too
+    depends_on: [arms, bridge]
+    restart: unless-stopped
+
+volumes:
+  bridge-data:

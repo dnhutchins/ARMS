@@ -1,5 +1,6 @@
 package edu.virginia.arms.repository;
 
+import java.util.List;
 import edu.virginia.arms.entity.RemediationDispatch;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -18,6 +19,16 @@ public interface RemediationDispatchRepository extends JpaRepository<Remediation
 
     @Query("SELECT rd FROM RemediationDispatch rd WHERE rd.scopeItemId = :scopeItemId ORDER BY rd.dispatchedAt DESC")
     Page<RemediationDispatch> findByScopeItemId(@Param("scopeItemId") UUID scopeItemId, Pageable pageable);
+
+    /** Dispatches awaiting confirmation for a Decision id, through one connector (§5.4). */
+    @Query("SELECT rd FROM RemediationDispatch rd WHERE rd.connectorId = :connectorId AND rd.wireDecisionId = :decisionId "
+            + "AND rd.status = 'dispatched' ORDER BY rd.dispatchedAt DESC")
+    List<RemediationDispatch> findOpenByDecision(@Param("connectorId") UUID connectorId, @Param("decisionId") String decisionId);
+
+    /** The same, when the event carries only the ScopeItem id. */
+    @Query("SELECT rd FROM RemediationDispatch rd WHERE rd.connectorId = :connectorId AND rd.sourceScopeItemId = :scopeItemId "
+            + "AND rd.status = 'dispatched' ORDER BY rd.dispatchedAt DESC")
+    List<RemediationDispatch> findOpenByScopeItem(@Param("connectorId") UUID connectorId, @Param("scopeItemId") String scopeItemId);
 
     @Query("SELECT rd FROM RemediationDispatch rd WHERE rd.status = 'pending' OR rd.status = 'dispatched' ORDER BY rd.dispatchedAt ASC")
     Page<RemediationDispatch> findPendingOrDispatched(Pageable pageable);

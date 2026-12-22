@@ -1,5 +1,6 @@
 package edu.virginia.arms.entity;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import lombok.*;
 import org.hibernate.annotations.JdbcTypeCode;
@@ -37,6 +38,7 @@ public abstract class Connector extends BaseEntity {
      * Connector credentials (JSONB key-value store).
      * Subtypes use this for API keys, tokens, and other secrets.
      */
+    @JsonIgnore
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "credentials", columnDefinition = "jsonb")
     private Map<String, Object> credentials;
@@ -52,6 +54,7 @@ public abstract class Connector extends BaseEntity {
      * Connector operational status.
      * ACTIVE = operational, INACTIVE = disabled, ERROR = health check failed
      */
+    @Enumerated(EnumType.STRING) // Without this Hibernate stored ordinals ("0") in this VARCHAR
     @Column(name = "status", nullable = false, length = 20)
     private Status status;
 

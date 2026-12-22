@@ -32,38 +32,23 @@ public class ScopeItemService {
 
     @Transactional(readOnly = true)
     public Page<ScopeItem> listScopeItems(UUID campaignId, String subjectType, String status, Pageable pageable) {
-        // Scope items are at the campaign level, not the run level
-        Page<ScopeItem> items = scopeItemRepository.findByCampaignId(campaignId, pageable);
-        List<ScopeItem> filtered = items.getContent().stream()
-                .filter(i -> subjectType == null || subjectType.equals(i.getSubjectType()))
-                .filter(i -> status == null || status.equals(i.getStatus()))
-                .toList();
-        return new PageImpl<>(filtered, pageable, filtered.size());
+        // Scope items belong to the campaign, not the run. Every item has the same internal
+        // subjectType, so that filter is accepted for compatibility but has no effect.
+        return status == null
+                ? scopeItemRepository.findByCampaignId(campaignId, pageable)
+                : scopeItemRepository.findByCampaignIdAndStatus(campaignId, status, pageable);
     }
 
     @Transactional(readOnly = true)
     public Page<Decision> getDecisionsForScopeItem(UUID scopeItemId, Pageable pageable) {
         List<Decision> decisions = decisionRepository.findByScopeItemId(scopeItemId);
-        decisions.sort((a, b) -> b.getDecidedAt().compareTo(a.getDecidedAt()));
-        int start = (int) pageable.getOffset();
+        int start = Math.min((int) pageable.getOffset(), decisions.size());
         int end = Math.min((start + pageable.getPageSize()), decisions.size());
         return new PageImpl<>(decisions.subList(start, end), pageable, decisions.size());
     }
 
     @Transactional(readOnly = true)
-    public Page<Decision> getDecisionsForRun(UUID campaignId, Pageable pageable) {
-        // Scope items are at the campaign level, not the run level
-        var scopeItems = scopeItemRepository.findByCampaignId(campaignId);
-        var scopeItemIds = scopeItems.stream()
-                .map(ScopeItem::getId)
-                .toList();
-        // Return decisions for those scope items
-        var decisions = scopeItemIds.isEmpty() ? List.<Decision>of()
-                : decisionRepository.findAll().stream()
-                    .filter(d -> scopeItemIds.contains(d.getScopeItemId()))
-                    .toList();
-        int start = (int) pageable.getOffset();
-        int end = Math.min((start + pageable.getPageSize()), decisions.size());
-        return new PageImpl<>(decisions.subList(start, end), pageable, decisions.size());
+    public Page<Decision> getDecisionsForRun(UUID runId, Pageable pageable) {
+        return decisionRepository.findByCampaignRunIdOrderByDecidedAtDesc(runId, pageable);
     }
 }

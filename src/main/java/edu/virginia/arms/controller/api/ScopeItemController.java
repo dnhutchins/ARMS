@@ -1,5 +1,7 @@
 package edu.virginia.arms.controller.api;
 
+import org.springframework.security.core.Authentication;
+import edu.virginia.arms.security.DecisionActor;
 import edu.virginia.arms.dto.request.DecisionRequest;
 import edu.virginia.arms.dto.response.DecisionResponse;
 import edu.virginia.arms.dto.response.ScopeItemResponse;
@@ -39,6 +41,7 @@ public class ScopeItemController {
     private final CampaignService campaignService;
 
     @Operation(summary = "Get scope items for a campaign run")
+    @PreAuthorize("hasAnyRole('ADMIN', 'CAMPAIGN_MANAGER', 'AUDITOR')")
     @GetMapping("/runs/{runId}/scope-items")
     public Page<ScopeItem> listScopeItems(
             @PathVariable UUID runId,
@@ -51,6 +54,7 @@ public class ScopeItemController {
     }
 
     @Operation(summary = "Get a single scope item")
+    @PreAuthorize("hasAnyRole('ADMIN', 'CAMPAIGN_MANAGER', 'AUDITOR')")
     @GetMapping("/scope-items/{id}")
     public ResponseEntity<ScopeItem> getScopeItem(
             @PathVariable UUID id,
@@ -70,11 +74,13 @@ public class ScopeItemController {
 
     @Operation(summary = "Record a decision on a scope item")
     @PostMapping("/scope-items/{id}/decisions")
-    public Decision recordDecision(@PathVariable UUID id, @Valid @RequestBody DecisionRequest request) {
-        return decisionService.recordDecision(id, request);
+    public Decision recordDecision(@PathVariable UUID id, @Valid @RequestBody DecisionRequest request,
+                                   Authentication principal) {
+        return decisionService.recordDecision(id, request, DecisionActor.from(principal));
     }
 
     @Operation(summary = "Get decisions for a scope item")
+    @PreAuthorize("hasAnyRole('ADMIN', 'CAMPAIGN_MANAGER', 'AUDITOR')")
     @GetMapping("/scope-items/{id}/decisions")
     public Page<Decision> getDecisions(
             @PathVariable UUID id,
@@ -83,16 +89,16 @@ public class ScopeItemController {
     }
 
     @Operation(summary = "Get decisions for a campaign run")
+    @PreAuthorize("hasAnyRole('ADMIN', 'CAMPAIGN_MANAGER', 'AUDITOR')")
     @GetMapping("/runs/{runId}/decisions")
     public Page<Decision> getDecisionsForRun(
             @PathVariable UUID runId,
             @PageableDefault(size = 100) Pageable pageable) {
-        // Scope items are at the campaign level — resolve run to its campaign
-        CampaignRun run = campaignService.getRun(runId);
-        return scopeItemService.getDecisionsForRun(run.getCampaign().getId(), pageable);
+        return scopeItemService.getDecisionsForRun(runId, pageable);
     }
 
     @Operation(summary = "Get run report")
+    @PreAuthorize("hasAnyRole('ADMIN', 'CAMPAIGN_MANAGER', 'AUDITOR')")
     @GetMapping("/runs/{runId}/report")
     public CampaignRun getReport(@PathVariable UUID runId) {
         return campaignService.getRun(runId);

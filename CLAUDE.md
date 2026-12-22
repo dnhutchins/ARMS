@@ -270,7 +270,9 @@ docker-compose up -d
 
 ## Current Status & Deployment Readiness
 
-> Last updated: 2026-06-11. This section documents the current state so future sessions don't need to re-explore.
+> Last updated: 2026-12-21. This section documents the current state so future sessions don't need to re-explore.
+
+> **Branch `poc/sarm-v0.3-roundtrip` has not been compiled.** Read [`docs/HANDOFF.md`](docs/HANDOFF.md) first: it has the build steps, the definition of done, and what is most likely to break.
 
 ### Implementation Summary
 
@@ -284,9 +286,9 @@ docker-compose up -d
 | **docker-compose-swarm.yml** | Ready | Secrets, configs, rolling updates, Redis cache, DB_PORT/DB_NAME |
 | **startup.sh** | Ready | Bridges Swarm file-secrets to env vars, includes JVM container flags |
 | **redeploy_with_grace.sh** | **REQUIRED** | Use for ALL Swarm deploys — handles stack removal + volume cleanup |
-| **Flyway migrations** | migrations through V12 | `V1__Create_base_tables.sql` (consolidated) plus incremental V6–V12; V10 adds `arms_sarm_events` for the §7 event webhook; V12 adds `reported_last_sync` to `arms_scope_items` |
+| **Flyway migrations** | migrations through V13 | `V1__Create_base_tables.sql` (consolidated) plus incremental V6–V12; V10 adds `arms_sarm_events` for the §7 event webhook; V12 adds `reported_last_sync` to `arms_scope_items`; V13 closes the SARM round-trip (certifier identifiers, per-campaign item ids, event tokens) |
 | **Entity mappings** | Fixed | Decision, CommunicationLog, RemediationDispatch, Connector, User extend BaseEntity. AuditLog standalone. |
-| **Tests** | Zero | `src/test/java/` is empty. Dependencies declared in pom.xml |
+| **Tests** | Written, never run | `SarmClientTest`, `DecisionServiceTest`, `InterceptServiceTest` (unit); `SarmRoundTripIntegrationTest` (Testcontainers + WireMock) |
 | **Logging** | Plain-text | Should be JSON per CLAUDE.md spec |
 | **Caching** | Redis-backed | `CacheService` with TTL-based caching for Intercept Check API. Disabled in dev profile. |
 
@@ -321,56 +323,30 @@ docker-compose up -d
 - **WebMvcConfig** — UserRole string-to-enum converter for form binding.
 - **HiddenHttpMethodFilter** — Enables PUT/DELETE from Thymeleaf forms via `_method` hidden field.
 
-### Known Stubs / Incomplete Logic
+### SARM round-trip: how it works now
 
-| File | Method | Status |
-|------|--------|--------|
-| `ConnectorService.querySourceSystem()` | Returns `List.of()` | No real source system integration |
-| `ConnectorService.pingSourceSystem()` | Returns "OK" | Stub |
-| `DecisionService.recordDecision()` | Overlaps with `CampaignService.recordDecision()` | Duplicate logic — both record decisions with slight differences. Both now notify the SARM source via `ConnectorService.dispatchDecision` (§5) **before** persisting locally (notify-first). |
-| **No SAML2/OIDC client config** | Only OAuth2 resource server (JWT) | `application.yaml` has no `spring.security.oauth2.client` section |
-| **No email/notification sending** | `NotificationChannel` enum exists but unused | No actual email infrastructure |
-| `SarmEventService.handleScopeDiscovered()` | Records the §4.6 push signal only | Does not auto-trigger re-discovery; an operator/scheduler must call `ConnectorService.discoverScopeItems` |
-| **No @Scheduled methods** | `@EnableScheduling` present but no scheduled tasks | No reminders, expirations, or cleanup |
-| **SARM roles** | ARMS is the **Attestation Engine (AE)**, not a Source System | As the AE it CONSUMES `/sarm/v1/ScopeItems` and POSTs to `/sarm/v1/Decisions` on the Source System (client role, via `SarmClient`), and EXPOSES `/sarm/v1/Intercept/check` (§6) plus an event webhook receiver (§7). It does NOT implement ScopeItems/Decisions as *producer* endpoints — that is the Source System's side. |
+ARMS is the **Attestation Engine**. It calls the Source System's `/capabilities`, `/ScopeItems` and `/Decisions`, and exposes `/sarm/v1/Intercept/check` and `/sarm/v1/events`.
 
-### SARM v0.3 endpoint status (by ARMS role)
-
-**Exposed by ARMS (server side):**
-- **`GET /sarm/v1/Intercept/check`** (§6) — ✅ implemented (`SarmInterceptController` + `InterceptService.checkInterceptVerdict`). Returns the v0.3 verdict shape (`action`/`redirectUrl`/`message`), reconciling to the most restrictive action. Public/fail-open, cacheable. The legacy `/arms/api/v1/intercept/check` (richer campaign shape) remains for the ARMS UI only.
-- **`POST /sarm/v1/events` inbound event webhook** (§7) — ✅ implemented (`SarmEventController` + `SarmEventService`). Accepts the event envelope (`SarmEvent` DTO), persists each event to `arms_sarm_events` (migration V10) keyed on the SS-supplied event `id` for at-least-once idempotency (§7.3 — duplicates return `status:"duplicate"`, never reprocessed). Recognizes two *conventional* types: `remediation.confirmed` (correlates by `data.scopeItemId` = opaque source id → local `ScopeItem` → confirms the most recent open `RemediationDispatch`, closing the §5.4 async loop) and `scope.discovered` (records the §4.6 push signal). Unrecognized types are accepted and ignored (§7.2). Errors use the SCIM Error object (§10). Sits behind the JWT-authenticated `/sarm/v1/**` chain; missing `id` → 400. Never fails the webhook on a processing error (records `outcome:error`, still acks).
-
-**Consumed by ARMS (client side, via `SarmClient`):**
-- **`GET /sarm/v1/ScopeItems` + `/{id}`** (§4) — ✅ scope discovery (paginated fetch). Single-item conditional GET (`If-None-Match`) not yet used.
-- **`POST /sarm/v1/Decisions`** (§5) — ✅ `SarmClient.sendDecision` implemented with 201/200/202/409/400 handling and Decision-`id` idempotency; wire DTO `SarmDecision` carries NO `campaignId`. Wired into the decision-recording flow with a **notify-first** contract: both `CampaignService.recordDecision`/`bulkAttest` and `DecisionService.recordDecision` call `ConnectorService.dispatchDecision(item, decision)` **before** persisting the local `Decision`/`ScopeItem` update. The source system is the system of record for acceptance — the local decision is committed only if the SS confirms (201 recorded / 200 replay / 202 accepted-async, each recorded as a `RemediationDispatch`). On a negative response (409/400/other non-2xx) or transport error, `dispatchDecision` throws `DecisionNotificationException`, the surrounding `@Transactional` rolls back so nothing is persisted, and the error surfaces to the certifier (flash message on web; 409/502 on the API) so they can retry the send. Bulk attestation records each confirmed item and reports the rejected ones (left pending) without rolling back siblings. The wire `scopeItemId` is the opaque SS `sourceId`, not the AE UUID. Web/campaign single-decision paths use a deterministic idempotency key derived from (scopeItem, certifier, decision) so a retry after a lost response is recognised as a replay.
-- **`POST /sarm/v1/capabilities`** (§4.7) — ✅ `SarmClient.capabilitiesHandshake`.
+| Concern | Where | Rule |
+|---|---|---|
+| Certifier identity | `CertifierIdentityService` | Login to `User.sarmIdentifier`. Ids are opaque: never derive one from the other. |
+| Recording a decision | `DecisionService.recordDecision` | The only path. Takes a `DecisionActor` from the login. Authorizes, validates, notifies the source, then stores. |
+| Decision id | `DecisionService.decisionId` | Stable across retries, new for each cycle. Do not replace it with a random or a purely content-based id. |
+| Source calls | `SarmClient` | The body is authoritative (§10). A partial or non-SARM scope throws, because scope drives deletion. |
+| Return channel | `ConnectorService.exchangeCapabilities` | Declared only when `arms.base-url` is set. Token per source; only its hash is stored. |
+| Completion events | `SarmEventService` | Matched within the sending connector. Unmatched ones are retried on a schedule. |
+| Who sees which items | `ScopeItemRepository.findPendingForCertifier` | Shared by the certifier pages and the Intercept Check. Needs an active run. |
 
 ### Known Code Quality Issues
 
-- `DecisionService` uses `@Autowired` setter injection for `CampaignRunRepository` while all others use constructor injection
-- `CampaignRun.runNumber` marked `nullable = false` but DB trigger handles null insertion — fragile
-- `DecisionResponse.id` is `String` but `Decision.id` is `UUID` — DTO-entity mismatch
-- `SecurityConfig` CORS allows all origins (`"*"`) — hardcoded, not wired from `application.yaml`
-- `@PreAuthorize("hasRole('ADMIN') or hasRole('CAMPAIGN_MANAGER') or hasRole('AUDITOR')")` on `AdminController` class-level conflicts with per-method SecurityConfig rules — class-level rule is redundant since all methods have their own `@PreAuthorize`
-- Secrets files contain weak defaults: `db_password.txt` = `arms_dev_2026`, `jwt_secret.txt` = `dev-jwt-secret-change-me-in-production`
-- `UserService` is a `@Configuration` class — while the circular dependency is fixed, it mixes infrastructure (`UserDetailsService`, `PasswordEncoder`) with business logic (CRUD operations). Consider splitting into `AuthConfig` and `UserService`.
-- `CacheService` uses `StringRedisTemplate` but stores JSON strings — should use `RedisTemplate<String, Object>` with a custom serializer for type safety
+- `UserService` is a `@Configuration` class that mixes security beans with CRUD.
+- `ConnectorService` is over 1,300 lines and covers four connector types.
+- Two connector APIs exist: `/arms/api/v1/connectors` (JWT) and `/api/v1/connectors` (web session).
+- `secrets/*.txt` holds weak defaults and is committed.
 
 ### What's NOT Done Yet
 
-- Tests (unit, integration, E2E)
-- JSON logging (currently plain-text)
-- SAML2 and OIDC client configuration (only OAuth2 resource server for JWT)
-- Event/Webhook receiver (SARM v0.3 §7) — ✅ implemented at `POST /sarm/v1/events` (envelope-only, at-least-once idempotency, `remediation.confirmed` + `scope.discovered`)
-- Scheduled tasks (reminders, expirations, cleanup)
-- CI/CD pipeline
-- Registry push step for multi-node Swarm
-- Readiness vs liveness healthcheck separation
-- Makefile with deploy/scale/logs targets
-- SARM v0.3 producer/consumer controllers: `GET /sarm/v1/ScopeItems`, `GET /sarm/v1/ScopeItems/{id}`, `POST /sarm/v1/Decisions`, `GET /sarm/v1/Intercept/check`, `POST /sarm/v1/capabilities`
-- SARM v0.3 Capability Exchange (§4.7) and optional message signing (§11.6)
-- Real source system integration (Grouper, midPoint, COmanage)
-- Email/notification infrastructure
+See "Left out of the POC" in [`docs/HANDOFF.md`](docs/HANDOFF.md). Also: JSON logging, CI, registry push, and separate readiness and liveness checks.
 
 ### How to Build (docker build only)
 
@@ -392,13 +368,15 @@ docker-compose up -d
 
 ## Auth Principal Pattern (CRITICAL)
 
-The app has **three** Spring Security filter chains with **different** requirements:
+The app has **five** Spring Security filter chains with **different** requirements:
 
-| Order | Chain | URL Pattern | Auth Method | Principal Type |
-|-------|-------|-------------|-------------|----------------|
-| 0 | Health | `/actuator/**` | Permitted (health) / Authenticated (other) | N/A |
-| 1 | API | `/arms/api/v1/**`, `/sarm/v1/**` (excl. `/intercept/`) | JWT Bearer (HMAC-SHA256) | `ArmAuthenticationToken` (via `ArmAuthenticationConverter`) |
-| 2 | Web UI | `/**` (catch-all) | Form login | `UsernamePasswordAuthenticationToken` with `UserDetails` principal |
+| Order | Chain | URL Pattern | Auth Method | Principal |
+|-------|-------|-------------|-------------|-----------|
+| 0 | Health | `/actuator/**` | Health and info are public | N/A |
+| 1 | SARM events | `/sarm/v1/events` | Token ARMS issued to that source | `SarmPeer` |
+| 2 | SARM intercept | `/sarm/v1/Intercept/**` | Shared token, `arms.intercept.token` | `"idp"` |
+| 3 | API | `/arms/api/v1/**`, other `/sarm/v1/**` | JWT Bearer (HMAC-SHA256) | `ArmAuthenticationToken` |
+| 4 | Web UI | `/**` (catch-all) | Form login, CSRF on | `UserDetails` |
 
 **Rule: Web UI controllers MUST use `Authentication` (Spring Security's interface), NOT `ArmAuthenticationToken`.**
 
@@ -447,10 +425,7 @@ ARMS's internal JPA entities are richer than the SARM wire model; that is fine, 
 
 ### Known v0.3 gaps in the current implementation
 
-ARMS is the **Attestation Engine**, so it consumes the Source System's `/sarm/v1/ScopeItems` and `/sarm/v1/Decisions` (client role) and exposes `/sarm/v1/Intercept/check` + an event webhook. Status:
-
-- ✅ **Intercept Check** (§6) migrated to the v0.3 verdict shape (`SarmInterceptController`, `InterceptService.checkInterceptVerdict`). Reconciles multiple campaigns to the most restrictive action; fail-open; cacheable.
-- ✅ **Scope discovery client** (§4) and **capabilities handshake** (§4.7) via `SarmClient`.
-- ✅ **Decision notification client** (§5): `SarmClient.sendDecision` + wire DTO `SarmDecision` (no `campaignId`), dispatched from both `CampaignService.recordDecision`/`bulkAttest` and `DecisionService.recordDecision` via `ConnectorService.dispatchDecision`. **Notify-first**: the SS is notified and must confirm (201/200/202) before the local decision is persisted; a negative response or transport error throws `DecisionNotificationException`, rolls back the transaction, and surfaces to the certifier for retry. Confirmed outcome recorded as a `RemediationDispatch`.
-- ✅ **Event/webhook receiver** (§7): `POST /sarm/v1/events` (`SarmEventController` + `SarmEventService`, `arms_sarm_events` table via V10). Envelope-only, at-least-once idempotency on event `id`, unrecognized types ignored (§7.2). Handles `remediation.confirmed` (§5.4 async completion → confirms `RemediationDispatch`) and `scope.discovered` (§4.6 push signal, recorded for re-sync).
-- ❌ **Message signing** (§11.6) not implemented; `SarmSourceConnector` stores `acceptedEvents`/`conformanceLevel`/handshake fields that align with §4.7.
+- **Message signing** (§11.6) is not implemented. ARMS refuses a source that requires it.
+- **Conditional GET** (§4.5) is not used, although sources advertise it.
+- **Bulk notification** (§5.2) is not used: ARMS sends one Decision per request, because `BulkResponse` is still undefined (Q8).
+- **`meta` on Decisions** (§3.1) is left out, because the toolkit bridge rejects it.

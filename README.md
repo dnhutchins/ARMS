@@ -91,6 +91,8 @@ docker service logs arms_arms
 | POST | `/arms/api/v1/campaigns` | Create a new campaign (admin) |
 | GET | `/arms/api/v1/campaigns/{id}` | Get campaign by ID |
 | PUT | `/arms/api/v1/campaigns/{id}` | Update campaign (admin) |
+| POST | `/arms/api/v1/campaigns/{id}/sync` | Read scope from the SARM source and apply it |
+| GET | `/arms/api/v1/campaigns/{id}/dispatches` | Decisions sent to the source, and whether each is confirmed |
 | POST | `/arms/api/v1/campaigns/{id}/runs` | Start a new run |
 | POST | `/arms/api/v1/campaigns/{id}/runs/{runId}/activate` | Activate a pending run (admin) |
 | POST | `/arms/api/v1/campaigns/{id}/runs/{runId}/close` | Close a run |
@@ -101,13 +103,25 @@ docker service logs arms_arms
 | GET | `/arms/api/v1/scope-items/{id}` | Get a scope item (ETag supported) |
 | POST | `/arms/api/v1/scope-items/{id}/decisions` | Record a decision |
 | GET | `/arms/api/v1/scope-items/{id}/decisions` | Get decision history |
-| GET | `/arms/api/v1/intercept/check` | Intercept check (public, IdP-facing) |
+| GET | `/arms/api/v1/intercept/check` | Intercept detail for staff (IdPs use the SARM endpoint) |
 | GET | `/arms/api/v1/intercept/health` | Intercept health check |
 | GET | `/arms/api/v1/connectors` | List all connectors |
-| POST | `/arms/api/v1/connectors` | Register a connector (admin) |
+| POST | `/arms/api/v1/connectors` | Create a connector without contacting it (admin) |
+| POST | `/arms/api/v1/connectors/register` | Register a SARM source through the capability exchange (admin) |
 | GET | `/arms/api/v1/connectors/{id}/test` | Test connector connectivity (admin) |
 
-> **SARM v0.3 note:** The endpoints above are ARMS's internal REST API. The standardized **SARM wire endpoints** (per `SARM_Specification_Draft_v0.3.txt`) live under `/sarm/v1/**`: `GET /sarm/v1/ScopeItems`, `GET /sarm/v1/ScopeItems/{id}`, `POST /sarm/v1/Decisions`, `GET /sarm/v1/Intercept/check` (verdict-only response), and `POST /sarm/v1/capabilities`. These are the interoperability surface and are still being implemented; see `CLAUDE.md` → "SARM Specification References" for the compliance requirements.
+### SARM endpoints
+
+ARMS is a SARM v0.3 **Attestation Engine**. It exposes:
+
+| Method | Path | Caller | Authentication |
+|--------|------|--------|----------------|
+| GET | `/sarm/v1/Intercept/check` | Identity Provider | Bearer `ARMS_INTERCEPT_TOKEN` |
+| POST | `/sarm/v1/events` | Source System | Bearer token ARMS issued to that source in the capability exchange |
+
+It calls `/sarm/v1/capabilities`, `/sarm/v1/ScopeItems` and `/sarm/v1/Decisions` on each Source System. To see a full round-trip against the SARM toolkit bridge, see [`demo/docker-compose.yml`](demo/docker-compose.yml).
+
+> The current branch has not been compiled yet. Start with [`docs/HANDOFF.md`](docs/HANDOFF.md).
 
 ### Web UI Pages
 
@@ -155,6 +169,8 @@ docker service logs arms_arms
 | `DB_PASSWORD` | `arms` | Database password |
 | `DB_POOL_SIZE` | `20` | HikariCP max pool size (prod only) |
 | `ARMS_JWT_SECRET` | *(dev default)* | JWT HMAC signing secret |
+| `ARMS_BASE_URL` | *(blank; `http://localhost:8080` in dev)* | Public URL of ARMS. Needed for source systems to send events back; without it they stay synchronous |
+| `ARMS_INTERCEPT_TOKEN` | *(blank)* | Token IdPs present to the Intercept Check. Blank refuses every call |
 | `ARMS_CORS_ORIGINS` | `http://localhost:3000` | Allowed CORS origins |
 | `ARMS_RATE_LIMIT_ENABLED` | `true` | Enable rate limiting (prod only) |
 | `ARMS_RATE_LIMIT_RPM` | `60` | Requests per minute |

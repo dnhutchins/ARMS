@@ -42,7 +42,7 @@
                         </td>
                         <td th:if="${item.dueDate != null}">
                             <span th:text="${#temporals.format(item.dueDate, 'MMM dd, yyyy')}">Due</span>
-                            <span th:if="${item.dueDate != null && item.dueDate.isBefore(java.time.Instant.now())}"
+                            <span th:if="${item.isOverdue(now)}"
                                   style="color:var(--uva-emergency);font-size:0.75rem;font-weight:600;"> (Overdue)</span>
                         </td>
                         <td th:if="${item.dueDate == null}" class="text-muted">—</td>

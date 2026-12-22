@@ -8,6 +8,9 @@ import java.util.UUID;
 
 /**
  * Request body for recording a decision on a ScopeItem.
+ *
+ * <p>There is deliberately no certifier, campaign or delegation field: ARMS takes those from
+ * the authenticated caller and the item, so a caller cannot decide in someone else's name.</p>
  */
 @Data
 public class DecisionRequest {
@@ -15,18 +18,12 @@ public class DecisionRequest {
     @NotBlank(message = "Decision value is required")
     private String decision;
 
-    @NotBlank(message = "Certifier ID is required")
-    private String certifierId;
-
     private String channel = "web";
 
     @Size(max = 2000)
     private String comment;
 
-    private String campaignId;
-
-    private String delegatedFrom;
-
+    /** Optional client-supplied key. Reuse it to retry a request whose response was lost. */
     private String idempotencyKey;
 
     /**

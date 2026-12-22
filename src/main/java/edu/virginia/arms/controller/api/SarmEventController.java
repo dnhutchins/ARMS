@@ -1,5 +1,8 @@
 package edu.virginia.arms.controller.api;
 
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.dao.DataIntegrityViolationException;
+import edu.virginia.arms.security.SarmPeer;
 import edu.virginia.arms.dto.request.SarmEvent;
 import edu.virginia.arms.service.SarmEventService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -30,8 +33,8 @@ import java.util.Map;
  * <p>SARM defines no event vocabulary (§7.2): unrecognized types are accepted
  * and ignored. Errors use the SCIM-style Error object (§10).</p>
  *
- * <p>Authenticated + TLS (§8) — this endpoint sits behind the JWT-authenticated
- * {@code /sarm/v1/**} API filter chain.</p>
+ * <p>Authenticated (§8) by the event token ARMS issued to this Source System in its
+ * returnChannel, which also establishes which source an event came from.</p>
  */
 @Slf4j
 @RestController
@@ -46,8 +49,9 @@ public class SarmEventController {
     private final SarmEventService eventService;
 
     @Operation(summary = "SARM v0.3 §7 — receive a Source System event (webhook)")
-    @PostMapping(value = "/events", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
-    public ResponseEntity<?> receive(@RequestBody(required = false) SarmEvent event) {
+    @PostMapping(value = "/events", consumes = {MediaType.APPLICATION_JSON_VALUE, "application/scim+json"}, produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<?> receive(@RequestBody(required = false) SarmEvent event,
+                                     @AuthenticationPrincipal SarmPeer peer) {
         if (event == null) {
             return scimError(HttpStatus.BAD_REQUEST, "invalidValue", "Request body must be a SARM event envelope");
         }
@@ -56,7 +60,13 @@ public class SarmEventController {
             return scimError(HttpStatus.BAD_REQUEST, "invalidValue", "Event envelope requires an 'id'");
         }
 
-        SarmEventService.Result result = eventService.receive(event);
+        SarmEventService.Result result;
+        try {
+            result = eventService.receive(event, peer);
+        } catch (DataIntegrityViolationException e) {
+            // Lost a race with a concurrent delivery of the same event id (§7.3).
+            result = SarmEventService.Result.DUPLICATE;
+        }
 
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("schemas", List.of(EVENT_SCHEMA));

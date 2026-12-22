@@ -1,5 +1,6 @@
 package edu.virginia.arms.dto.response;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -17,6 +18,7 @@ import java.util.Map;
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
+@JsonInclude(JsonInclude.Include.NON_NULL)
 public class SarmCapabilitiesRequest {
 
     @JsonProperty("schemas")
@@ -35,12 +37,15 @@ public class SarmCapabilitiesRequest {
     private SarmSigningConfig signing;
 
     /**
-     * Static factory for the minimal AE capabilities request.
+     * The AE's declaration. {@code returnChannel} is the only thing the Source System needs
+     * to know about ARMS: its presence signals that ARMS can receive asynchronous completion
+     * events, and without it the source must stay synchronous (§4.7).
      */
-    public static SarmCapabilitiesRequest aeMinimal() {
+    public static SarmCapabilitiesRequest attestationEngine(Map<String, Object> returnChannel) {
         return SarmCapabilitiesRequest.builder()
                 .schemas(List.of("urn:ietf:params:sarm:api:messages:1.0:Capabilities"))
                 .role("attestationEngine")
+                .returnChannel(returnChannel)
                 .signing(SarmSigningConfig.builder()
                         .signs(false)
                         .requiresPeerSignatures(false)

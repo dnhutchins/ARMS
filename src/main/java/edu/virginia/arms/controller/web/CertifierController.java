@@ -1,5 +1,10 @@
 package edu.virginia.arms.controller.web;
 
+import org.springframework.security.access.AccessDeniedException;
+import edu.virginia.arms.service.DecisionOptions;
+import edu.virginia.arms.service.CertifierIdentityService;
+import edu.virginia.arms.security.DecisionActor;
+import java.time.Instant;
 import edu.virginia.arms.dto.request.DecisionRequest;
 import edu.virginia.arms.entity.*;
 import edu.virginia.arms.exception.ResourceNotFoundException;
@@ -32,6 +37,7 @@ public class CertifierController {
     private final ScopeItemRepository scopeItemRepository;
     private final CampaignRunRepository campaignRunRepository;
     private final DecisionService decisionService;
+    private final CertifierIdentityService certifierIdentity;
 
     /**
      * List of pending items assigned to the authenticated user.
@@ -43,11 +49,12 @@ public class CertifierController {
             Model model,
             Authentication principal) {
 
-        String certifierId = principal.getName();
-        Page<ScopeItem> items = scopeItemRepository.findByCertifierAndPending(certifierId, pageable);
+        String certifierId = certifierIdentity.identifierFor(principal.getName());
+        Page<ScopeItem> items = scopeItemRepository.findPendingForCertifier(certifierId, pageable);
 
         model.addAttribute("items", items);
         model.addAttribute("certifierId", certifierId);
+        model.addAttribute("now", Instant.now());
         model.addAttribute("pageTitle", "My Attestation Items");
         return "attest/list";
     }
@@ -65,6 +72,12 @@ public class CertifierController {
         ScopeItem item = scopeItemRepository.findByIdAndDeletedAtIsNull(scopeItemId)
                 .orElseThrow(() -> new ResourceNotFoundException("ScopeItem", scopeItemId.toString()));
 
+        boolean assigned = certifierIdentity.identifierFor(principal.getName()).equals(item.getAssignedCertifierId());
+        boolean admin = DecisionActor.from(principal).admin();
+        if (!assigned && !admin) {
+            throw new AccessDeniedException("This item is not assigned to you.");
+        }
+
         Decision latestDecision = null;
         if (item.getDecision() != null) {
             latestDecision = item.getDecision();
@@ -76,8 +89,10 @@ public class CertifierController {
         // Present ONLY the decision options the Source System declared for this item
         // (§3.3.1); submitting an undeclared value is rejected by the SS with 400.
         model.addAttribute("decisionOptions", item.getDecisionOptions());
-        model.addAttribute("decisionLabels", decisionLabels(item));
-        model.addAttribute("decisionPrompt", decisionPrompt(item));
+        model.addAttribute("decisionLabels", DecisionOptions.labels(item));
+        model.addAttribute("decisionPrompt", DecisionOptions.prompt(item));
+        model.addAttribute("context", DecisionOptions.context(item));
+        model.addAttribute("onBehalf", !assigned);
         model.addAttribute("pageTitle", "Attest: " + item.getSubjectLabel());
         return "attest/detail";
     }
@@ -95,19 +110,12 @@ public class CertifierController {
             Authentication principal) {
 
         DecisionRequest request = new DecisionRequest();
-        request.setScopeItemId(scopeItemId);
         request.setDecision(decision);
-        request.setCertifierId(principal.getName());
-        request.setChannel("web");
         request.setComment(comment);
-        // Deterministic idempotency key so a retry after a lost/timed-out response is
-        // recognised by the source system as a replay (§5.4) rather than double-submitted.
-        request.setIdempotencyKey(UUID.nameUUIDFromBytes(
-                (scopeItemId + "|" + principal.getName() + "|" + decision).getBytes()).toString());
 
         try {
-            decisionService.recordDecision(scopeItemId, request);
-            redirectAttributes.addFlashAttribute("success", "Decision recorded successfully.");
+            decisionService.recordDecision(scopeItemId, request, DecisionActor.from(principal));
+            redirectAttributes.addFlashAttribute("message", "Decision recorded.");
         } catch (Exception e) {
             // Notify-first: if the source system rejected the decision or was unreachable,
             // nothing was recorded. Surface the error; the item stays pending so the
@@ -118,40 +126,4 @@ public class CertifierController {
 
         return "redirect:/attest";
     }
-
-    // ==================== Decision option helpers ====================
-
-    /**
-     * Value -> display-label map for an item's SS-declared decision options, using the
-     * SS-provided label (stashed in contextData during discovery) or a humanized value.
-     */
-    private java.util.Map<String, String> decisionLabels(ScopeItem item) {
-        java.util.Map<String, String> labels = new java.util.LinkedHashMap<>();
-        Object stashed = item.getContextData() != null ? item.getContextData().get("_decisionOptionLabels") : null;
-        java.util.Map<?, ?> ssLabels = (stashed instanceof java.util.Map) ? (java.util.Map<?, ?>) stashed : java.util.Map.of();
-        List<String> options = item.getDecisionOptions() != null ? item.getDecisionOptions() : List.of();
-        for (String value : options) {
-            Object label = ssLabels.get(value);
-            labels.put(value, label != null ? label.toString() : humanize(value));
-        }
-        return labels;
-    }
-
-    private String decisionPrompt(ScopeItem item) {
-        Object p = item.getContextData() != null ? item.getContextData().get("_decisionPrompt") : null;
-        return p != null ? p.toString() : null;
-    }
-
-    private String humanize(String value) {
-        if (value == null || value.isBlank()) return value;
-        String[] parts = value.replace('_', ' ').replace('-', ' ').trim().split("\\s+");
-        StringBuilder sb = new StringBuilder();
-        for (String part : parts) {
-            if (sb.length() > 0) sb.append(' ');
-            sb.append(Character.toUpperCase(part.charAt(0)));
-            if (part.length() > 1) sb.append(part.substring(1));
-        }
-        return sb.toString();
-    }
-
 }
