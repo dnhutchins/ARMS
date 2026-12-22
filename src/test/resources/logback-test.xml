@@ -1,0 +1,15 @@
+<!-- Tests log to the console only. logback-spring.xml writes files under /var/log/arms,
+     which exists only inside the container. Spring Boot prefers this file when it is on
+     the classpath. -->
+<configuration>
+    <include resource="org/springframework/boot/logging/logback/defaults.xml"/>
+    <include resource="org/springframework/boot/logging/logback/console-appender.xml"/>
+
+    <logger name="edu.virginia.arms" level="INFO"/>
+    <logger name="org.testcontainers" level="WARN"/>
+    <logger name="com.github.dockerjava" level="WARN"/>
+
+    <root level="WARN">
+        <appender-ref ref="CONSOLE"/>
+    </root>
+</configuration>
