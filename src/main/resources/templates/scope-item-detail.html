@@ -40,6 +40,12 @@
                                   th:classappend="${scopeItem.isDecided()} ? 'badge-arms-decided' : 'badge-arms-pending'"
                                   th:text="${scopeItem.isDecided()} ? 'Decided' : 'Pending'">Pending</span>
                         </dd>
+                        <dt>Source Status</dt>
+                        <dd>
+                            <span class="badge-arms"
+                                  th:classappend="${scopeItem.reportedLastSync} ? 'badge-arms-info' : 'badge-arms-pending'"
+                                  th:text="${scopeItem.reportedLastSync} ? 'Reported by source' : 'No longer reported (retained for decision record)'">Reported by source</span>
+                        </dd>
                     </div>
                 </div>
             </div>
@@ -47,7 +53,7 @@
     </div>
 
     <!-- Decision History -->
-    <div class="arms-card" th:if="${scopeItem.isDecided() and scopeItem.latestDecision != null}">
+    <div class="arms-card" th:if="${scopeItem.isDecided() and scopeItem.decision != null}">
         <div class="arms-card-header">
             <h3 class="arms-card-title"><i class="bi bi-clock-history"></i> Decision History</h3>
         </div>

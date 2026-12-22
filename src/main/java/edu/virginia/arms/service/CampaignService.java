@@ -271,10 +271,17 @@ public class CampaignService {
                 .certifierId(request.getCertifierId())
                 .channel(request.getChannel())
                 .comment(request.getComment())
+                .decidedAt(Instant.now())
                 .idempotencyKey(request.getIdempotencyKey() != null && !request.getIdempotencyKey().isBlank()
                         ? request.getIdempotencyKey()
                         : UUID.randomUUID().toString())
                 .build();
+
+        // Notify the source system FIRST (SARM §5) and confirm the submission before
+        // recording anything locally. If the source rejects the decision or is
+        // unreachable, dispatchDecision throws and this transaction rolls back so
+        // nothing is persisted — the error surfaces to the certifier, who can retry.
+        connectorService.dispatchDecision(item, decision);
 
         decision = decisionRepository.save(decision);
         item.recordDecision(decision);
@@ -283,10 +290,6 @@ public class CampaignService {
         log.info("Recorded decision '{}' on scope item {}", decision.getDecision(), scopeItemId);
         auditService.logCreate("Decision", decision.getId(), request.getCertifierId(),
                 item.getSubjectLabel(), Map.of("decision", decision.getDecision(), "channel", decision.getChannel()));
-
-        // Notify the source system of the decision (SARM §5). Fail-soft: a transport
-        // error here must not roll back the locally-recorded decision.
-        connectorService.dispatchDecision(item, decision);
 
         return DecisionResponse.builder()
                 .decision(decision.getDecision())
@@ -299,10 +302,20 @@ public class CampaignService {
     /**
      * Bulk attestation: record the same decision on multiple scope items.
      * Scope items are at the campaign level.
+     *
+     * <p>Each item is notified to the source system FIRST (SARM §5); the local
+     * decision is only recorded for items the source confirms. Items the source
+     * rejects or that fail to send are left pending and reported back so the
+     * certifier can retry them. Successfully-recorded items are not rolled back
+     * when a sibling item fails.</p>
+     *
+     * @return a summary of how many items were recorded vs. failed to send
      */
     @Transactional
-    public void bulkAttest(UUID campaignId, List<UUID> scopeItemIds, String decision, String comment) {
+    public BulkAttestResult bulkAttest(UUID campaignId, List<UUID> scopeItemIds, String decision, String comment) {
         List<ScopeItem> items = scopeItemRepository.findByIdInAndDeletedAtIsNull(scopeItemIds);
+        int recorded = 0;
+        List<String> failures = new java.util.ArrayList<>();
         for (ScopeItem item : items) {
             // Ensure the item belongs to the specified campaign
             if (!item.getCampaign().getId().equals(campaignId)) {
@@ -315,17 +328,39 @@ public class CampaignService {
                         .decision(decision)
                         .comment(comment)
                         .channel("web")
+                        .decidedAt(Instant.now())
                         .idempotencyKey(UUID.randomUUID().toString())
                         .build();
-                d = decisionRepository.save(d);
-                item.recordDecision(d);
-                scopeItemRepository.save(item);
-                // Notify the source system of each bulk decision (SARM §5), fail-soft.
-                connectorService.dispatchDecision(item, d);
-                log.info("Bulk decision '{}' on scope item {}", decision, item.getId());
+                try {
+                    // Notify the source FIRST (SARM §5); only record on confirmation.
+                    connectorService.dispatchDecision(item, d);
+                    d = decisionRepository.save(d);
+                    item.recordDecision(d);
+                    scopeItemRepository.save(item);
+                    recorded++;
+                    log.info("Bulk decision '{}' on scope item {}", decision, item.getId());
+                } catch (edu.virginia.arms.exception.DecisionNotificationException e) {
+                    // Do not record this item locally; leave it pending for retry.
+                    failures.add((item.getSubjectLabel() != null ? item.getSubjectLabel() : item.getId().toString())
+                            + ": " + e.getMessage());
+                    log.warn("Bulk decision for item {} not recorded: {}", item.getId(), e.getMessage());
+                }
             }
         }
-        log.info("Bulk attested {} items for campaign {}", items.size(), campaignId);
+        log.info("Bulk attested campaign {}: {} recorded, {} failed to send",
+                campaignId, recorded, failures.size());
+        return new BulkAttestResult(recorded, failures);
+    }
+
+    /**
+     * Result of a bulk attestation: how many items were confirmed and recorded,
+     * and human-readable messages for items the source system rejected or that
+     * failed to send (which remain pending for retry).
+     */
+    public record BulkAttestResult(int recorded, List<String> failures) {
+        public boolean hasFailures() {
+            return failures != null && !failures.isEmpty();
+        }
     }
 
     /**

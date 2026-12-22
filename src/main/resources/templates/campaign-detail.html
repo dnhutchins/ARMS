@@ -87,7 +87,7 @@
         <div class="arms-card-header">
             <h2 class="arms-card-title"><i class="bi bi-box-seam"></i> Scope Items</h2>
             <div class="d-flex gap-2">
-                <span class="text-muted small">${pendingCount} pending · ${decidedCount} decided</span>
+                <span class="text-muted small" th:text="|${pendingCount} pending · ${decidedCount} decided|"></span>
                 <a class="btn-arms btn-arms-outline btn-sm" th:href="@{/campaigns/{id}/manage-items(id=${campaign.id})}">
                     <i class="bi bi-box-seam"></i> Manage Items In Scope
                 </a>

@@ -11,6 +11,7 @@ import edu.virginia.arms.dto.response.SarmDecision;
 import edu.virginia.arms.repository.CampaignRepository;
 import edu.virginia.arms.repository.CampaignRunRepository;
 import edu.virginia.arms.repository.ConnectorRepository;
+import edu.virginia.arms.repository.DecisionRepository;
 import edu.virginia.arms.repository.RemediationDispatchRepository;
 import edu.virginia.arms.repository.SarmSourceConnectorRepository;
 import edu.virginia.arms.repository.ScopeItemRepository;
@@ -64,6 +65,7 @@ public class ConnectorService {
     private final CampaignRunRepository campaignRunRepository;
     private final CampaignRepository campaignRepository;
     private final RemediationDispatchRepository remediationDispatchRepository;
+    private final DecisionRepository decisionRepository;
 
     @Transactional
     public SarmSourceConnector createSarmSourceConnector(SarmSourceConnector connector) {
@@ -405,34 +407,48 @@ public class ConnectorService {
                 if (existing != null) {
                     // Update existing item — preserve decision history
                     updateScopeItemFromSarm(existing, sarmItem, campaign);
+                    existing.setReportedLastSync(true);
                     scopeItemRepository.save(existing);
                     updated++;
                 } else {
                     // Insert new item
                     ScopeItem scopeItem = mapSarmItemToScopeItem(sarmItem, campaign);
+                    scopeItem.setReportedLastSync(true);
                     scopeItemRepository.save(scopeItem);
                     added++;
                 }
             }
 
-            // Soft-delete items no longer present at the source
-            int removed = 0;
+            // Reconcile items no longer present at the source.
+            //  - Items WITH local decision history are retained (soft-delete would discard
+            //    attestation evidence). We only flag reportedLastSync=false so the UI/reports
+            //    can show "no longer reported by the source" while keeping the record.
+            //  - Items WITHOUT any decision record are soft-deleted as before.
+            int removed = 0, retained = 0;
             for (ScopeItem existing : existingItems) {
                 if (existing.getDeletedAt() == null
                         && existing.getSourceId() != null
                         && !sourceIds.contains(existing.getSourceId())) {
-                    existing.softDelete();
-                    scopeItemRepository.save(existing);
-                    removed++;
+                    if (hasDecisionRecord(existing)) {
+                        existing.setReportedLastSync(false);
+                        scopeItemRepository.save(existing);
+                        retained++;
+                    } else {
+                        existing.softDelete();
+                        scopeItemRepository.save(existing);
+                        removed++;
+                    }
                 }
             }
 
-            connector.setLastSyncStatus("retrieved:" + added + "new," + updated + "updated," + removed + "removed");
+            connector.setLastSyncStatus("retrieved:" + added + "new," + updated + "updated,"
+                    + removed + "removed," + retained + "retained");
             connector.setLastSyncAt(Instant.now());
             sarmSourceRepository.save(connector);
 
-            log.info("Synced {} scope items from connector {} for campaign {}: {} added, {} updated, {} removed",
-                    sarmItems.size(), connector.getName(), campaignId, added, updated, removed);
+            log.info("Synced {} scope items from connector {} for campaign {}: {} added, {} updated, "
+                            + "{} removed, {} retained (no longer reported but have decision history)",
+                    sarmItems.size(), connector.getName(), campaignId, added, updated, removed, retained);
             return added + updated;
         } catch (Exception e) {
             connector.setLastSyncStatus("retrieve_failed: " + e.getMessage());
@@ -444,6 +460,45 @@ public class ConnectorService {
     }
 
     /**
+     * Stash the Source-System-declared decision prompt and the value->label map for
+     * the declared decisionOptions into contextData so the certifier UI can present the
+     * SS's own labels and question (§3.3.1) instead of ARMS-invented text. The
+     * authoritative option *values* are stored separately on ScopeItem.decisionOptions.
+     */
+    private void putDecisionMeta(Map<String, Object> contextData, SarmScopeItem sarmItem) {
+        if (sarmItem.getDecisionPrompt() != null) {
+            contextData.put("_decisionPrompt", sarmItem.getDecisionPrompt());
+        }
+        if (sarmItem.getDecisionOptions() != null) {
+            Map<String, String> labels = new LinkedHashMap<>();
+            for (SarmScopeItem.SarmDecisionOption o : sarmItem.getDecisionOptions()) {
+                labels.put(o.getValue(), o.getLabel() != null ? o.getLabel() : o.getValue());
+            }
+            contextData.put("_decisionOptionLabels", labels);
+        }
+    }
+
+    /**
+     * Return a copy of a contextData map with ARMS-internal keys removed. Internal keys are
+     * prefixed with an underscore (e.g. {@code _decisionPrompt}, {@code _decisionOptionLabels})
+     * and are injected locally by {@link #putDecisionMeta}; they never originate from the
+     * Source System, so they must be excluded when diffing stored vs. freshly-retrieved items.
+     */
+    private Map<String, Object> stripInternalKeys(Map<String, Object> contextData) {
+        if (contextData == null || contextData.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, Object> cleaned = new HashMap<>();
+        for (Map.Entry<String, Object> e : contextData.entrySet()) {
+            if (e.getKey() != null && e.getKey().startsWith("_")) {
+                continue;
+            }
+            cleaned.put(e.getKey(), e.getValue());
+        }
+        return cleaned;
+    }
+
+    /**
      * Update an existing ScopeItem with fresh data from a SARM source item.
      * Preserves decision status and decision entity reference.
      */
@@ -452,6 +507,7 @@ public class ConnectorService {
         if (sarmItem.getContextData() != null) {
             contextData.putAll(sarmItem.getContextData());
         }
+        putDecisionMeta(contextData, sarmItem);
 
         existing.setSubjectType("user_access");
         existing.setSubjectId(sarmItem.getSubjectId());
@@ -467,13 +523,64 @@ public class ConnectorService {
                     .toList()
                 : List.of("approve", "revoke", "remove", "defer", "abstain"));
         existing.setDueDate(java.time.Instant.now().plusSeconds(7 * 86400L));
-        // Preserve status and decision — only reset to pending if it was undecided
+        // Source-of-truth reconciliation (SARM §4). The Source System is authoritative
+        // for what is OUTSTANDING. Because the SS re-returned this item in ScopeItems,
+        // it is still outstanding there — the local decision did not (or has not yet)
+        // cleared it. A stale local "decided" state MUST NOT suppress it, so we re-open
+        // the item and return it to the certifier pool.
+        //
+        // Decision history is preserved: Decision rows are independent entities keyed by
+        // scopeItemId, so we only clear the item's current-decision pointer and reset its
+        // workflow state — the audit trail (and the /scope-items/{id} decision list) is intact.
+        //
+        // The one exception is an async remediation still in flight: the SS accepted the
+        // decision with 202 and we are awaiting a remediation.confirmed event (§5.4). While
+        // that dispatch is open the SS may still list the item transiently, and re-opening
+        // would risk a duplicate decision. In that case we leave the decided state alone.
         if (existing.isDecided()) {
-            // Keep decided status and decision entity
+            if (hasOpenAsyncDispatch(existing)) {
+                log.debug("Scope item {} (source {}) still decided: async remediation in flight (awaiting "
+                        + "remediation.confirmed); not re-opening despite source re-listing it",
+                        existing.getId(), existing.getSourceId());
+            } else {
+                log.info("Re-opening scope item {} (source {}): source system still reports it outstanding; "
+                        + "invalidating stale local decision state (decision history preserved)",
+                        existing.getId(), existing.getSourceId());
+                existing.setDecision(null);
+                existing.setStatus("pending");
+                existing.setReminderCount(0);
+            }
         } else {
             existing.setStatus("pending");
             existing.setReminderCount(0);
         }
+    }
+
+    /**
+     * Whether the item has a {@link RemediationDispatch} that was accepted
+     * asynchronously (HTTP 202) and is still awaiting a {@code remediation.confirmed}
+     * event (§5.4). While such a dispatch is open, the Source System may still
+     * transiently list the item in ScopeItems; re-opening it during a re-sync would
+     * risk submitting a duplicate decision, so callers should leave the decided state
+     * intact until the async loop closes (or the SS stops listing the item).
+     */
+    private boolean hasOpenAsyncDispatch(ScopeItem item) {
+        return remediationDispatchRepository
+                .findByScopeItemId(item.getId(), org.springframework.data.domain.PageRequest.of(0, 20))
+                .getContent().stream()
+                .anyMatch(d -> "dispatched".equals(d.getStatus()) || "pending".equals(d.getStatus()));
+    }
+
+    /**
+     * Whether the item carries any local decision record (current decision pointer or
+     * historical {@link Decision} rows). Such items are retained rather than soft-deleted
+     * when the Source System stops listing them, so their attestation evidence survives.
+     */
+    private boolean hasDecisionRecord(ScopeItem item) {
+        if (item.getDecision() != null) {
+            return true;
+        }
+        return !decisionRepository.findByScopeItemId(item.getId()).isEmpty();
     }
 
     /**
@@ -485,6 +592,7 @@ public class ConnectorService {
         if (sarmItem.getContextData() != null) {
             contextData.putAll(sarmItem.getContextData());
         }
+        putDecisionMeta(contextData, sarmItem);
 
         return ScopeItem.builder()
                 .campaign(campaign)
@@ -591,32 +699,56 @@ public class ConnectorService {
     /**
      * Notify the campaign's SARM source system of a recorded {@link Decision} (§5).
      *
-     * <p>This is best-effort and fail-soft: the decision has already been persisted
-     * locally, so a transport failure here MUST NOT roll back the decision. The
-     * outcome is recorded as a {@link RemediationDispatch} so the single-pane-of-glass
-     * report shows what was sent to the source system and how it responded.</p>
+     * <p><b>Notify-first architecture.</b> Unlike the earlier fail-soft behaviour,
+     * this method is authoritative: the Source System decides whether the decision
+     * is accepted. The caller MUST invoke this <em>before</em> persisting the local
+     * decision and MUST only persist if this method returns normally.</p>
+     *
+     * <ul>
+     *   <li><b>201 recorded / 200 idempotent replay</b> — source acted synchronously;
+     *       returns a confirmed {@link RemediationDispatch}.</li>
+     *   <li><b>202 accepted</b> — source will act asynchronously; returns a dispatched
+     *       {@link RemediationDispatch} awaiting a {@code remediation.confirmed} event (§5.4).</li>
+     *   <li><b>409 conflict / 400 undeclared value / other non-2xx</b> — throws
+     *       {@link edu.virginia.arms.exception.DecisionNotificationException}; the local
+     *       decision MUST NOT be recorded.</li>
+     *   <li><b>Transport/infrastructure error</b> — throws
+     *       {@link edu.virginia.arms.exception.DecisionNotificationException}; the local
+     *       decision MUST NOT be recorded.</li>
+     * </ul>
+     *
+     * <p>If the campaign has no SARM source connector, or the item has no opaque
+     * source id, there is no Source System to confirm with; the method returns
+     * {@code null} and the caller records the decision locally without notification
+     * (e.g. manually-managed campaigns).</p>
      *
      * <p>The wire {@link SarmDecision} carries NO campaign reference (§1.4, §3.4).
-     * The Decision {@code id} is reused as the idempotency key on retries (§5.4),
-     * and {@code scopeItemId} is the opaque SOURCE id, not the AE's internal UUID.</p>
+     * The Decision {@code id}/idempotency key is reused on retries (§5.4), and
+     * {@code scopeItemId} is the opaque SOURCE id, not the AE's internal UUID. The
+     * returned dispatch is persisted here so it commits atomically with the caller's
+     * decision; on failure nothing is persisted (the caller's transaction rolls back).</p>
      *
      * @param item     the local scope item the decision was made on
-     * @param decision the persisted decision to notify the source of
+     * @param decision the (not-yet-persisted) decision to notify the source of
+     * @return the persisted {@link RemediationDispatch} on confirmation, or {@code null}
+     *         if no SARM source is configured for the campaign
+     * @throws edu.virginia.arms.exception.DecisionNotificationException if the source
+     *         rejects the decision or is unreachable
      */
-    public void dispatchDecision(ScopeItem item, Decision decision) {
+    public RemediationDispatch dispatchDecision(ScopeItem item, Decision decision) {
         Campaign campaign = item.getCampaign();
         if (campaign == null) {
-            return;
+            return null;
         }
         SarmSourceConnector connector = campaign.getSarmSourceConnector();
         if (connector == null) {
-            log.debug("Campaign {} has no SARM source connector; skipping decision notification for item {}",
+            log.debug("Campaign {} has no SARM source connector; recording decision for item {} without notification",
                     campaign.getId(), item.getId());
-            return;
+            return null;
         }
         if (item.getSourceId() == null || item.getSourceId().isBlank()) {
-            log.debug("Scope item {} has no source id; skipping decision notification", item.getId());
-            return;
+            log.debug("Scope item {} has no source id; recording decision without notification", item.getId());
+            return null;
         }
 
         // Idempotency key (§5.4): stable across retries. Prefer the Decision id, fall
@@ -646,39 +778,45 @@ public class ConnectorService {
                 .status("pending")
                 .build();
 
+        SarmClient.DecisionAck ack;
         try {
-            SarmClient.DecisionAck ack = sarmClient.sendDecision(
+            ack = sarmClient.sendDecision(
                     connector.getBaseUrl(), wire, connector.getBearerToken());
-
-            Map<String, Object> response = new HashMap<>();
-            response.put("httpStatus", ack.status());
-
-            if (ack.recorded() || ack.replayed()) {
-                // 201 recorded / 200 idempotent replay — source acted synchronously.
-                dispatch.confirm(response);
-            } else if (ack.async()) {
-                // 202 accepted — source will act asynchronously; await remediation.confirmed event (§5.4).
-                dispatch.dispatch();
-                dispatch.setResponseData(response);
-            } else if (ack.conflict()) {
-                // 409 — terminal until the request changes; do NOT blindly retry (§5.4).
-                dispatch.fail("conflict (409): source system rejected the decision");
-                dispatch.setResponseData(response);
-            } else {
-                // 400 undeclared value (§5.5) or other non-2xx.
-                dispatch.fail("source system returned HTTP " + ack.status());
-                dispatch.setResponseData(response);
-            }
-            log.info("Dispatched decision {} for item {} to {} -> HTTP {}",
-                    decisionId, item.getId(), connector.getBaseUrl(), ack.status());
         } catch (Exception e) {
-            // Fail-soft: transport/infrastructure failure. The local decision stands.
-            dispatch.fail(e.getMessage());
+            // Transport/infrastructure failure — the submission is NOT confirmed.
+            // Abort so the local decision is not recorded; the certifier can retry.
             log.error("Decision notification to {} failed for item {}: {}",
                     connector.getBaseUrl(), item.getId(), e.getMessage());
+            throw new edu.virginia.arms.exception.DecisionNotificationException(
+                    "Could not reach the source system to record this decision: " + e.getMessage()
+                    + ". No decision was recorded — please retry.", 0, e);
         }
 
-        remediationDispatchRepository.save(dispatch);
+        Map<String, Object> response = new HashMap<>();
+        response.put("httpStatus", ack.status());
+
+        if (ack.recorded() || ack.replayed()) {
+            // 201 recorded / 200 idempotent replay — source acted synchronously.
+            dispatch.confirm(response);
+        } else if (ack.async()) {
+            // 202 accepted — source will act asynchronously; await remediation.confirmed event (§5.4).
+            dispatch.dispatch();
+            dispatch.setResponseData(response);
+        } else if (ack.conflict()) {
+            // 409 — source rejected the decision; terminal until the request changes (§5.4).
+            throw new edu.virginia.arms.exception.DecisionNotificationException(
+                    "The source system rejected this decision (conflict / HTTP 409). "
+                    + "No decision was recorded.", 409);
+        } else {
+            // 400 undeclared value (§5.5) or other non-2xx.
+            throw new edu.virginia.arms.exception.DecisionNotificationException(
+                    "The source system did not accept this decision (HTTP " + ack.status() + "). "
+                    + "No decision was recorded — please retry.", ack.status());
+        }
+
+        log.info("Dispatched decision {} for item {} to {} -> HTTP {} (confirmed)",
+                decisionId, item.getId(), connector.getBaseUrl(), ack.status());
+        return remediationDispatchRepository.save(dispatch);
     }
 
     // ==================== Scope Item Delta ====================
@@ -714,6 +852,7 @@ public class ConnectorService {
         // Classify items
         List<ScopeItemDeltaItem> newItems = new ArrayList<>();
         List<ScopeItemDeltaItem> removedItems = new ArrayList<>();
+        List<ScopeItemDeltaItem> retainedItems = new ArrayList<>();
         List<ScopeItemDeltaItem> changedItems = new ArrayList<>();
         List<ScopeItemDeltaItem> unchangedItems = new ArrayList<>();
 
@@ -725,9 +864,21 @@ public class ConnectorService {
             } else {
                 // Item exists in both — check for field-level changes
                 Map<String, ScopeItemDeltaItem.FieldDelta> fieldDeltas = computeFieldDeltas(existing, sarmItem, campaign);
+                if (fieldDeltas == null) fieldDeltas = new HashMap<>();
+                // Source-of-truth (§4): the SS still lists this item, so it is still
+                // OUTSTANDING. If the local copy is decided (and no async remediation is
+                // in flight), flag a status re-open so the sync does not silently classify
+                // it as "unchanged" and skip it — the stale decision must be invalidated.
+                if (existing.isDecided() && !hasOpenAsyncDispatch(existing)) {
+                    fieldDeltas.put("status", ScopeItemDeltaItem.FieldDelta.builder()
+                            .field("Status")
+                            .oldValue("decided")
+                            .newValue("pending (re-open — still outstanding at source)")
+                            .build());
+                }
                 ScopeItemDeltaItem deltaItem = buildCommonDeltaItem(sarmItem, existing);
-                deltaItem.setFieldChanges(fieldDeltas != null && !fieldDeltas.isEmpty() ? Map.copyOf(fieldDeltas) : Map.of());
-                if (fieldDeltas != null && !fieldDeltas.isEmpty()) {
+                deltaItem.setFieldChanges(!fieldDeltas.isEmpty() ? Map.copyOf(fieldDeltas) : Map.of());
+                if (!fieldDeltas.isEmpty()) {
                     changedItems.add(deltaItem);
                 } else {
                     unchangedItems.add(deltaItem);
@@ -735,23 +886,31 @@ public class ConnectorService {
             }
         }
 
-        // Items in ARMS but not in source = REMOVED
+        // Items in ARMS but not in source. Those with local decision history are RETAINED
+        // (consistent with local state — not a change, not soft-deleted); the rest are REMOVED
+        // (will be soft-deleted).
         for (ScopeItem existing : existingItems) {
             if (existing.getSourceId() != null && existing.getDeletedAt() == null
                     && !sourceIdSet.contains(existing.getSourceId())) {
-                removedItems.add(buildRemovedDeltaItem(existing));
+                if (hasDecisionRecord(existing)) {
+                    retainedItems.add(buildRemovedDeltaItem(existing));
+                } else {
+                    removedItems.add(buildRemovedDeltaItem(existing));
+                }
             }
         }
 
         ScopeItemDelta delta = ScopeItemDelta.builder()
                 .newItems(newItems)
                 .removedItems(removedItems)
+                .retainedItems(retainedItems)
                 .changedItems(changedItems)
                 .unchangedItems(unchangedItems)
                 .build();
 
-        log.info("Delta for campaign {}: {} new, {} removed, {} changed, {} unchanged",
-                campaignId, newItems.size(), removedItems.size(), changedItems.size(), unchangedItems.size());
+        log.info("Delta for campaign {}: {} new, {} removed, {} retained, {} changed, {} unchanged",
+                campaignId, newItems.size(), removedItems.size(), retainedItems.size(),
+                changedItems.size(), unchangedItems.size());
         return delta;
     }
 
@@ -791,9 +950,13 @@ public class ConnectorService {
                     .field("Certifier Hint").oldValue(existing.getCertifierHint()).newValue(sarmItem.getCertifierHint()).build());
         }
 
-        // contextData (compare JSON content)
-        Map<String, Object> oldContext = existing.getContextData() != null ? existing.getContextData() : Map.of();
-        Map<String, Object> newContext = sarmItem.getContextData() != null ? sarmItem.getContextData() : Map.of();
+        // contextData (compare JSON content). The locally-stored contextData is enriched
+        // with ARMS-internal keys (prefixed with '_', e.g. _decisionPrompt / _decisionOptionLabels
+        // added by putDecisionMeta). Those never come from the source, so comparing the raw
+        // stored map against the fresh source payload would always report a spurious change.
+        // Strip the internal keys from both sides before diffing (§3.3.1).
+        Map<String, Object> oldContext = stripInternalKeys(existing.getContextData());
+        Map<String, Object> newContext = stripInternalKeys(sarmItem.getContextData());
         if (!oldContext.equals(newContext)) {
             deltas.put("contextData", ScopeItemDeltaItem.FieldDelta.builder()
                     .field("Context Data").oldValue(formatMap(oldContext)).newValue(formatMap(newContext)).build());
@@ -897,13 +1060,25 @@ public class ConnectorService {
             added[0]++;
         }
 
-        // Soft-delete removed items
+        // Soft-delete removed items (these have no local decision history).
         for (ScopeItemDeltaItem removedItem : delta.getRemovedItems()) {
             Optional<ScopeItem> toRemove = scopeItemRepository.findBySourceIdAndDeletedAtIsNull(removedItem.getSourceId());
             toRemove.ifPresent(item -> {
                 item.softDelete();
                 scopeItemRepository.save(item);
                 removed[0]++;
+            });
+        }
+
+        // Retained items: no longer reported by the source but kept for their decision
+        // history. Silently flag reportedLastSync=false — no soft-delete, no user-facing change.
+        for (ScopeItemDeltaItem retainedItem : delta.getRetainedItems()) {
+            Optional<ScopeItem> toRetain = scopeItemRepository.findBySourceIdAndDeletedAtIsNull(retainedItem.getSourceId());
+            toRetain.ifPresent(item -> {
+                if (Boolean.TRUE.equals(item.getReportedLastSync())) {
+                    item.setReportedLastSync(false);
+                    scopeItemRepository.save(item);
+                }
             });
         }
 
@@ -933,6 +1108,18 @@ public class ConnectorService {
                         item.setDueDate(java.time.Instant.now().plusSeconds(7 * 86400L));
                     }
                 }
+                // Source-of-truth re-open (§4): the SS still lists this item, so it is
+                // still outstanding. Invalidate a stale local decision (unless an async
+                // remediation is still awaiting confirmation, §5.4). Decision history is
+                // preserved — only the current-decision pointer and workflow state reset.
+                if (item.isDecided() && !hasOpenAsyncDispatch(item)) {
+                    item.setDecision(null);
+                    item.setStatus("pending");
+                    item.setReminderCount(0);
+                    item.setDueDate(java.time.Instant.now().plusSeconds(7 * 86400L));
+                }
+                // The SS still lists this item, so it was reported in this sync.
+                item.setReportedLastSync(true);
                 scopeItemRepository.save(item);
                 updated[0]++;
             });

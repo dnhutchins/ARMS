@@ -67,6 +67,15 @@ public class DecisionService {
                 .idempotencyKey(request.getIdempotencyKey() != null ? request.getIdempotencyKey() : UUID.randomUUID().toString())
                 .build();
 
+        // Notify the source system FIRST (SARM §5) and confirm the submission before
+        // recording anything locally. In v0.3 remediation is NOT a SARM call — the
+        // source system acts on the decision internally and MAY confirm asynchronously
+        // via a remediation.confirmed event (a 202 counts as a confirmed submission).
+        // If the source rejects the decision (409/400/other) or is unreachable, this
+        // throws and the transaction rolls back so nothing is recorded — the error
+        // surfaces to the certifier, who can retry the send.
+        connectorService.dispatchDecision(scopeItem, decision);
+
         decision = decisionRepository.save(decision);
 
         // Update scope item
@@ -83,11 +92,6 @@ public class DecisionService {
         auditService.logDecision("ScopeItem", scopeItem.getId(),
                 request.getCertifierId(), request.getCertifierId(),
                 request.getComment(), decisionData);
-
-        // Notify the source system of the decision (SARM §5). In v0.3 remediation is
-        // NOT a SARM call — the source system acts on the decision internally and MAY
-        // confirm asynchronously via a remediation.confirmed event. Fail-soft.
-        connectorService.dispatchDecision(scopeItem, decision);
 
         log.info("Recorded decision '{}' for ScopeItem {} by certifier {}",
                 request.getDecision(), scopeItem.getId(), request.getCertifierId());

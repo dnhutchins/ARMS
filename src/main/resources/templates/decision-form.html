@@ -31,11 +31,9 @@
                     <label class="form-label" for="decision">Decision *</label>
                     <select class="form-select" id="decision" name="decision" required>
                         <option value="">— Select —</option>
-                        <option value="APPROVE">Approve</option>
-                        <option value="REVOKE">Revoke</option>
-                        <option value="REMOVE">Remove</option>
-                        <option value="DEFER">Defer</option>
-                        <option value="ABSTAIN">Abstain</option>
+                        <option th:each="opt : ${decisionOptions}"
+                                th:value="${opt}"
+                                th:text="${decisionLabels != null and decisionLabels.containsKey(opt)} ? ${decisionLabels.get(opt)} : ${opt}">OPTION</option>
                     </select>
                 </div>
 

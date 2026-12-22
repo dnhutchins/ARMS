@@ -73,6 +73,11 @@ public class CertifierController {
         model.addAttribute("item", item);
         model.addAttribute("decision", latestDecision);
         model.addAttribute("certifierId", principal.getName());
+        // Present ONLY the decision options the Source System declared for this item
+        // (§3.3.1); submitting an undeclared value is rejected by the SS with 400.
+        model.addAttribute("decisionOptions", item.getDecisionOptions());
+        model.addAttribute("decisionLabels", decisionLabels(item));
+        model.addAttribute("decisionPrompt", decisionPrompt(item));
         model.addAttribute("pageTitle", "Attest: " + item.getSubjectLabel());
         return "attest/detail";
     }
@@ -95,16 +100,58 @@ public class CertifierController {
         request.setCertifierId(principal.getName());
         request.setChannel("web");
         request.setComment(comment);
-        request.setIdempotencyKey(UUID.randomUUID().toString());
+        // Deterministic idempotency key so a retry after a lost/timed-out response is
+        // recognised by the source system as a replay (§5.4) rather than double-submitted.
+        request.setIdempotencyKey(UUID.nameUUIDFromBytes(
+                (scopeItemId + "|" + principal.getName() + "|" + decision).getBytes()).toString());
 
         try {
             decisionService.recordDecision(scopeItemId, request);
             redirectAttributes.addFlashAttribute("success", "Decision recorded successfully.");
         } catch (Exception e) {
+            // Notify-first: if the source system rejected the decision or was unreachable,
+            // nothing was recorded. Surface the error; the item stays pending so the
+            // certifier can retry the send.
             redirectAttributes.addFlashAttribute("error", e.getMessage());
+            return "redirect:/attest/" + scopeItemId;
         }
 
         return "redirect:/attest";
+    }
+
+    // ==================== Decision option helpers ====================
+
+    /**
+     * Value -> display-label map for an item's SS-declared decision options, using the
+     * SS-provided label (stashed in contextData during discovery) or a humanized value.
+     */
+    private java.util.Map<String, String> decisionLabels(ScopeItem item) {
+        java.util.Map<String, String> labels = new java.util.LinkedHashMap<>();
+        Object stashed = item.getContextData() != null ? item.getContextData().get("_decisionOptionLabels") : null;
+        java.util.Map<?, ?> ssLabels = (stashed instanceof java.util.Map) ? (java.util.Map<?, ?>) stashed : java.util.Map.of();
+        List<String> options = item.getDecisionOptions() != null ? item.getDecisionOptions() : List.of();
+        for (String value : options) {
+            Object label = ssLabels.get(value);
+            labels.put(value, label != null ? label.toString() : humanize(value));
+        }
+        return labels;
+    }
+
+    private String decisionPrompt(ScopeItem item) {
+        Object p = item.getContextData() != null ? item.getContextData().get("_decisionPrompt") : null;
+        return p != null ? p.toString() : null;
+    }
+
+    private String humanize(String value) {
+        if (value == null || value.isBlank()) return value;
+        String[] parts = value.replace('_', ' ').replace('-', ' ').trim().split("\\s+");
+        StringBuilder sb = new StringBuilder();
+        for (String part : parts) {
+            if (sb.length() > 0) sb.append(' ');
+            sb.append(Character.toUpperCase(part.charAt(0)));
+            if (part.length() > 1) sb.append(part.substring(1));
+        }
+        return sb.toString();
     }
 
 }

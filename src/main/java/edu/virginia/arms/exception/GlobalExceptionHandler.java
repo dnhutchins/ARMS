@@ -33,6 +33,23 @@ public class GlobalExceptionHandler {
                 .body(ErrorResponse.conflict(ex.getMessage()));
     }
 
+    @ExceptionHandler(DecisionNotificationException.class)
+    public ResponseEntity<ErrorResponse> handleDecisionNotification(DecisionNotificationException ex) {
+        // The decision was NOT recorded because the source system rejected it or was
+        // unreachable (notify-first architecture). 409 conflicts map to 409; anything
+        // else (undeclared value, transport error, other non-2xx) maps to 502 Bad
+        // Gateway since the failure originates upstream. The caller should retry.
+        HttpStatus status = ex.getSourceStatus() == 409 ? HttpStatus.CONFLICT : HttpStatus.BAD_GATEWAY;
+        log.warn("Decision not recorded (source status {}): {}", ex.getSourceStatus(), ex.getMessage());
+        return ResponseEntity.status(status)
+                .body(ErrorResponse.builder()
+                        .status(status.value())
+                        .error(status == HttpStatus.CONFLICT ? "Conflict" : "SourceSystemUnavailable")
+                        .detail(ex.getMessage())
+                        .timestamp(System.currentTimeMillis())
+                        .build());
+    }
+
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<ErrorResponse> handleValidation(MethodArgumentNotValidException ex) {
         String detail = ex.getBindingResult().getFieldErrors().stream()

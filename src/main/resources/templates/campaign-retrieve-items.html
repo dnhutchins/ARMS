@@ -172,6 +172,60 @@
         </div>
     </div>
 
+    <!-- ==================== RETAINED ITEMS (no longer at source, kept for decision record) ==================== -->
+    <div class="arms-card mb-3" th:if="${delta.retainedItems != null and !delta.retainedItems.isEmpty()}">
+        <div class="arms-card-header bg-secondary-subtle">
+            <h2 class="arms-card-title">
+                <i class="bi bi-archive"></i> No Longer Reported &mdash; Retained
+                (<span th:text="${#lists.size(delta.retainedItems)}">0</span> items kept for their decision record)
+            </h2>
+        </div>
+        <div class="arms-card-body">
+            <p class="text-muted mb-3" style="font-size:0.875rem;">
+                The source system no longer reports these items, but they carry a local decision.
+                This is consistent with the local state, so they are <strong>not soft-deleted</strong> &mdash;
+                they are simply flagged as not reported in the latest sync. No action is required.
+            </p>
+            <div class="table-responsive">
+                <table class="table table-hover table-striped mb-0">
+                    <thead>
+                    <tr>
+                        <th style="width:3rem;">#</th>
+                        <th>Subject</th>
+                        <th>Resource</th>
+                        <th>Certifier</th>
+                        <th>Local Status</th>
+                        <th>Local Decision</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    <tr th:each="item, iterStat : ${delta.retainedItems}">
+                        <td th:text="${iterStat.count}">1</td>
+                        <td>
+                            <div th:text="${item.subjectLabel}">subject@example.edu</div>
+                            <small class="text-muted" th:text="${item.subjectId}">subject-id</small>
+                        </td>
+                        <td>
+                            <div th:text="${item.resourceLabel ?: '—'}">Resource</div>
+                            <small class="text-muted" th:text="${item.resourceId ?: '—'}">resource-id</small>
+                        </td>
+                        <td th:text="${item.certifierHint ?: '—'}">certifier</td>
+                        <td>
+                            <span class="badge-arms"
+                                  th:classappend="${item.localStatus == 'decided' ? 'badge-arms-active' : 'badge-arms-pending'}"
+                                  th:text="${item.localStatus}">decided</span>
+                        </td>
+                        <td>
+                            <span th:if="${item.localDecision}" th:text="${item.localDecision}">APPROVE</span>
+                            <span th:unless="${item.localDecision}" class="text-muted">—</span>
+                        </td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
     <!-- ==================== CHANGED ITEMS ==================== -->
     <div class="arms-card mb-3" th:if="${delta.changedItems != null and !delta.changedItems.isEmpty()}">
         <div class="arms-card-header bg-warning-subtle">
@@ -215,7 +269,7 @@
                             <div class="d-flex flex-column gap-1">
                                 <span th:each="entry : ${item.fieldChanges}"
                                       class="badge-arms badge-arms-info badge-sm"
-                                      th:title="${entry.value.oldValue} → ${entry.value.newValue}"
+                                      th:title="${entry.value.oldValue + ' → ' + entry.value.newValue}"
                                       th:text="${entry.key + ': ' + entry.value.oldValue + ' → ' + entry.value.newValue}">
                                     field: old → new
                                 </span>
@@ -323,6 +377,7 @@
     <!-- ==================== EMPTY STATE ==================== -->
     <div class="arms-card" th:if="${(delta.newItems == null or delta.newItems.isEmpty())
             and (delta.removedItems == null or delta.removedItems.isEmpty())
+            and (delta.retainedItems == null or delta.retainedItems.isEmpty())
             and (delta.changedItems == null or delta.changedItems.isEmpty())
             and (delta.unchangedItems == null or delta.unchangedItems.isEmpty())}">
         <div class="arms-card-body text-center py-4 text-muted">

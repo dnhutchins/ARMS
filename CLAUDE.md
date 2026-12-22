@@ -284,7 +284,7 @@ docker-compose up -d
 | **docker-compose-swarm.yml** | Ready | Secrets, configs, rolling updates, Redis cache, DB_PORT/DB_NAME |
 | **startup.sh** | Ready | Bridges Swarm file-secrets to env vars, includes JVM container flags |
 | **redeploy_with_grace.sh** | **REQUIRED** | Use for ALL Swarm deploys — handles stack removal + volume cleanup |
-| **Flyway migrations** | migrations through V10 | `V1__Create_base_tables.sql` (consolidated) plus incremental V6–V10; V10 adds `arms_sarm_events` for the §7 event webhook |
+| **Flyway migrations** | migrations through V12 | `V1__Create_base_tables.sql` (consolidated) plus incremental V6–V12; V10 adds `arms_sarm_events` for the §7 event webhook; V12 adds `reported_last_sync` to `arms_scope_items` |
 | **Entity mappings** | Fixed | Decision, CommunicationLog, RemediationDispatch, Connector, User extend BaseEntity. AuditLog standalone. |
 | **Tests** | Zero | `src/test/java/` is empty. Dependencies declared in pom.xml |
 | **Logging** | Plain-text | Should be JSON per CLAUDE.md spec |
@@ -327,7 +327,7 @@ docker-compose up -d
 |------|--------|--------|
 | `ConnectorService.querySourceSystem()` | Returns `List.of()` | No real source system integration |
 | `ConnectorService.pingSourceSystem()` | Returns "OK" | Stub |
-| `DecisionService.recordDecision()` | Overlaps with `CampaignService.recordDecision()` | Duplicate logic — both record decisions with slight differences. Both now dispatch to the SARM source via `ConnectorService.dispatchDecision` (§5). |
+| `DecisionService.recordDecision()` | Overlaps with `CampaignService.recordDecision()` | Duplicate logic — both record decisions with slight differences. Both now notify the SARM source via `ConnectorService.dispatchDecision` (§5) **before** persisting locally (notify-first). |
 | **No SAML2/OIDC client config** | Only OAuth2 resource server (JWT) | `application.yaml` has no `spring.security.oauth2.client` section |
 | **No email/notification sending** | `NotificationChannel` enum exists but unused | No actual email infrastructure |
 | `SarmEventService.handleScopeDiscovered()` | Records the §4.6 push signal only | Does not auto-trigger re-discovery; an operator/scheduler must call `ConnectorService.discoverScopeItems` |
@@ -342,7 +342,7 @@ docker-compose up -d
 
 **Consumed by ARMS (client side, via `SarmClient`):**
 - **`GET /sarm/v1/ScopeItems` + `/{id}`** (§4) — ✅ scope discovery (paginated fetch). Single-item conditional GET (`If-None-Match`) not yet used.
-- **`POST /sarm/v1/Decisions`** (§5) — ✅ `SarmClient.sendDecision` implemented with 201/200/202/409/400 handling and Decision-`id` idempotency; wire DTO `SarmDecision` carries NO `campaignId`. Now **wired into the decision-recording flow**: both `CampaignService.recordDecision`/`bulkAttest` and `DecisionService.recordDecision` call `ConnectorService.dispatchDecision(item, decision)`, which notifies the campaign's SARM source (fail-soft) and records the outcome as a `RemediationDispatch` (confirmed on 201/200, dispatched-awaiting-event on 202, failed on 409/4xx/transport error). The wire `scopeItemId` is the opaque SS `sourceId`, not the AE UUID.
+- **`POST /sarm/v1/Decisions`** (§5) — ✅ `SarmClient.sendDecision` implemented with 201/200/202/409/400 handling and Decision-`id` idempotency; wire DTO `SarmDecision` carries NO `campaignId`. Wired into the decision-recording flow with a **notify-first** contract: both `CampaignService.recordDecision`/`bulkAttest` and `DecisionService.recordDecision` call `ConnectorService.dispatchDecision(item, decision)` **before** persisting the local `Decision`/`ScopeItem` update. The source system is the system of record for acceptance — the local decision is committed only if the SS confirms (201 recorded / 200 replay / 202 accepted-async, each recorded as a `RemediationDispatch`). On a negative response (409/400/other non-2xx) or transport error, `dispatchDecision` throws `DecisionNotificationException`, the surrounding `@Transactional` rolls back so nothing is persisted, and the error surfaces to the certifier (flash message on web; 409/502 on the API) so they can retry the send. Bulk attestation records each confirmed item and reports the rejected ones (left pending) without rolling back siblings. The wire `scopeItemId` is the opaque SS `sourceId`, not the AE UUID. Web/campaign single-decision paths use a deterministic idempotency key derived from (scopeItem, certifier, decision) so a retry after a lost response is recognised as a replay.
 - **`POST /sarm/v1/capabilities`** (§4.7) — ✅ `SarmClient.capabilitiesHandshake`.
 
 ### Known Code Quality Issues
@@ -451,6 +451,6 @@ ARMS is the **Attestation Engine**, so it consumes the Source System's `/sarm/v1
 
 - ✅ **Intercept Check** (§6) migrated to the v0.3 verdict shape (`SarmInterceptController`, `InterceptService.checkInterceptVerdict`). Reconciles multiple campaigns to the most restrictive action; fail-open; cacheable.
 - ✅ **Scope discovery client** (§4) and **capabilities handshake** (§4.7) via `SarmClient`.
-- ✅ **Decision notification client** (§5): `SarmClient.sendDecision` + wire DTO `SarmDecision` (no `campaignId`), dispatched from both `CampaignService.recordDecision`/`bulkAttest` and `DecisionService.recordDecision` via `ConnectorService.dispatchDecision`. Fail-soft; outcome recorded as a `RemediationDispatch`.
+- ✅ **Decision notification client** (§5): `SarmClient.sendDecision` + wire DTO `SarmDecision` (no `campaignId`), dispatched from both `CampaignService.recordDecision`/`bulkAttest` and `DecisionService.recordDecision` via `ConnectorService.dispatchDecision`. **Notify-first**: the SS is notified and must confirm (201/200/202) before the local decision is persisted; a negative response or transport error throws `DecisionNotificationException`, rolls back the transaction, and surfaces to the certifier for retry. Confirmed outcome recorded as a `RemediationDispatch`.
 - ✅ **Event/webhook receiver** (§7): `POST /sarm/v1/events` (`SarmEventController` + `SarmEventService`, `arms_sarm_events` table via V10). Envelope-only, at-least-once idempotency on event `id`, unrecognized types ignored (§7.2). Handles `remediation.confirmed` (§5.4 async completion → confirms `RemediationDispatch`) and `scope.discovered` (§4.6 push signal, recorded for re-sync).
 - ❌ **Message signing** (§11.6) not implemented; `SarmSourceConnector` stores `acceptedEvents`/`conformanceLevel`/handshake fields that align with §4.7.

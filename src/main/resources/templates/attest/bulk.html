@@ -50,7 +50,7 @@
                         <option value="">— Select —</option>
                         <option th:each="opt : ${decisionOptions}"
                                 th:value="${opt}"
-                                th:text="${#strings.toUpperCase(opt)}">
+                                th:text="${opt}">
                         </option>
                     </select>
                 </div>

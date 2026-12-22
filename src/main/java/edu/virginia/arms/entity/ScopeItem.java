@@ -119,6 +119,18 @@ public class ScopeItem extends BaseEntity {
     private Decision decision;
 
     /**
+     * Whether this item was present in the most recent Source System scope sync.
+     * Set {@code true} whenever the SS re-lists the item during {@code retrieveScopeItems}.
+     * When the SS stops listing an item that already carries local decision history, the
+     * item is NOT soft-deleted (that would discard attestation evidence); instead this flag
+     * is set {@code false} so the UI/reports can distinguish "still reported by the source"
+     * from "no longer reported but retained for its decision record."
+     */
+    @Column(name = "reported_last_sync", nullable = false)
+    @Builder.Default
+    private Boolean reportedLastSync = true;
+
+    /**
      * Number of days deferred (for allow_deferral campaigns).
      */
     @Column(name = "deferral_count")
@@ -157,5 +169,6 @@ public class ScopeItem extends BaseEntity {
         if (reminderCount == null) reminderCount = 0;
         if (deferralCount == null) deferralCount = 0;
         if (status == null) status = "pending";
+        if (reportedLastSync == null) reportedLastSync = true;
     }
 }

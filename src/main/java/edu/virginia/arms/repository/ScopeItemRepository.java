@@ -57,6 +57,9 @@ public interface ScopeItemRepository extends JpaRepository<ScopeItem, UUID> {
     @Query("SELECT si FROM ScopeItem si WHERE si.campaign.id = :campaignId AND si.status = :status AND si.deletedAt IS NULL")
     Page<ScopeItem> findByCampaignIdAndStatus(@Param("campaignId") UUID campaignId, @Param("status") String status, Pageable pageable);
 
+    @Query("SELECT si FROM ScopeItem si WHERE si.campaign.id = :campaignId AND si.status = :status AND si.deletedAt IS NULL")
+    List<ScopeItem> findByCampaignIdAndStatus(@Param("campaignId") UUID campaignId, @Param("status") String status);
+
     Optional<ScopeItem> findBySourceIdAndDeletedAtIsNull(@Param("sourceId") String sourceId);
 
     /**

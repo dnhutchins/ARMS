@@ -24,11 +24,22 @@ public class ScopeItemDelta {
     private List<ScopeItemDeltaItem> newItems = List.of();
 
     /**
-     * Items that exist in ARMS but NO LONGER in the source system.
-     * These will be soft-deleted on confirmation.
+     * Items that exist in ARMS but NO LONGER in the source system AND have no local
+     * decision history. These will be soft-deleted on confirmation.
      */
     @Builder.Default
     private List<ScopeItemDeltaItem> removedItems = List.of();
+
+    /**
+     * Items no longer reported by the source but RETAINED because they carry local
+     * decision history. This is a state consistent with the local record (e.g. the item
+     * was decided and the source acted on it), so it is NOT a user-facing "change" and is
+     * NOT soft-deleted — the item is kept and merely flagged {@code reportedLastSync=false}.
+     * Surfaced separately (informational) so no misleading "will be soft-deleted" warning
+     * is shown.
+     */
+    @Builder.Default
+    private List<ScopeItemDeltaItem> retainedItems = List.of();
 
     /**
      * Items present in both ARMS and the source, but with field-level differences.

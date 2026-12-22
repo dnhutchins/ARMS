@@ -73,13 +73,14 @@
         </div>
         <div class="arms-card-body">
             <form th:action="@{/attest/{id}/decide(id=${item.id})}" method="post">
+                <p th:if="${decisionPrompt}" class="mb-3" th:text="${decisionPrompt}">Prompt</p>
                 <div class="mb-3">
                     <label for="decision" class="form-label">Decision *</label>
                     <select id="decision" name="decision" class="form-select" required>
                         <option value="">— Select a decision —</option>
                         <option th:each="opt : ${decisionOptions}"
                                 th:value="${opt}"
-                                th:text="${#strings.toUpperCase(opt)}">OPTION</option>
+                                th:text="${decisionLabels != null and decisionLabels.containsKey(opt)} ? ${decisionLabels.get(opt)} : ${opt}">OPTION</option>
                     </select>
                 </div>
                 <div class="mb-3">

@@ -344,7 +344,11 @@ public class CampaignController {
         model.addAttribute("scopeItem", item);
         model.addAttribute("decision", decision);
         model.addAttribute("decisionForm", decisionForm);
-        model.addAttribute("decisionOptions", List.of("APPROVE", "REVOKE", "REMOVE", "DEFER", "ABSTAIN"));
+        // Present ONLY the decision options the Source System declared for this item
+        // (§3.3.1). Submitting a value the SS did not declare is rejected with 400.
+        model.addAttribute("decisionOptions", item.getDecisionOptions());
+        model.addAttribute("decisionLabels", decisionLabels(item));
+        model.addAttribute("decisionPrompt", decisionPrompt(item));
         model.addAttribute("pageTitle", "Decide: " + item.getSubjectLabel());
         return "scope-item-decision";
     }
@@ -446,10 +450,16 @@ public class CampaignController {
         try {
             request.setScopeItemId(id);
             request.setCertifierId(principal.getName());
+            // Deterministic idempotency key so a retry after a lost/timed-out response is
+            // recognised by the source system as a replay (§5.4), not double-submitted.
+            request.setIdempotencyKey(UUID.nameUUIDFromBytes(
+                    (id + "|" + principal.getName() + "|" + request.getDecision()).getBytes()).toString());
             DecisionResponse result = campaignService.recordDecision(id, request);
             redirectAttributes.addFlashAttribute("message", "Decision recorded: " + result.getDecision());
             return "redirect:/campaigns/scope-items/" + id;
         } catch (Exception e) {
+            // Notify-first: the source system rejected the decision or was unreachable,
+            // so nothing was recorded. The item stays pending; the certifier can retry.
             redirectAttributes.addFlashAttribute("error", "Failed to record decision: " + e.getMessage());
             return "redirect:/campaigns/scope-items/" + id;
         }
@@ -488,7 +498,11 @@ public class CampaignController {
         model.addAttribute("page", items.getNumber());
         model.addAttribute("pageSize", items.getSize());
         model.addAttribute("statusFilter", statusFilter);
-        model.addAttribute("decisionOptions", List.of("approve", "revoke", "remove", "defer", "abstain"));
+        // For bulk apply, only offer decision values that EVERY pending item accepts
+        // (intersection of each item's SS-declared options), so one bulk value can't be
+        // rejected by the source for a subset of items (§3.3.1).
+        List<ScopeItem> pendingItems = scopeItemRepository.findByCampaignIdAndStatus(campaignId, "pending");
+        model.addAttribute("decisionOptions", commonDecisionOptions(pendingItems));
         model.addAttribute("pageTitle", "Bulk Attestation: " + campaign.getName());
         return "attest/bulk";
     }
@@ -508,8 +522,16 @@ public class CampaignController {
             List<UUID> ids = scopeItemIds.stream()
                     .map(UUID::fromString)
                     .toList();
-            campaignService.bulkAttest(campaignId, ids, decision, comment);
-            redirectAttributes.addFlashAttribute("message", "Bulk attestation complete for " + ids.size() + " items.");
+            CampaignService.BulkAttestResult result = campaignService.bulkAttest(campaignId, ids, decision, comment);
+            if (result.hasFailures()) {
+                redirectAttributes.addFlashAttribute("error",
+                        result.recorded() + " item(s) recorded; " + result.failures().size()
+                        + " could not be sent to the source system and remain pending — please retry. "
+                        + String.join(" | ", result.failures()));
+            } else {
+                redirectAttributes.addFlashAttribute("message",
+                        "Bulk attestation complete for " + result.recorded() + " items.");
+            }
         } catch (Exception e) {
             redirectAttributes.addFlashAttribute("error", e.getMessage());
         }
@@ -562,7 +584,9 @@ public class CampaignController {
                     "Read from source: " + sourceItems.size() + " items found. "
                     + delta.getNewItems().size() + " new, "
                     + delta.getRemovedItems().size() + " removed, "
-                    + delta.getChangedItems().size() + " changed.");
+                    + delta.getChangedItems().size() + " changed"
+                    + (delta.getRetainedItems().isEmpty() ? "."
+                        : ", " + delta.getRetainedItems().size() + " retained (no longer at source, kept for decision record)."));
             return "redirect:/campaigns/" + id + "/manage-items";
         } catch (Exception e) {
             redirectAttributes.addFlashAttribute("error", "Read from source failed: " + e.getMessage());
@@ -674,7 +698,9 @@ public class CampaignController {
             redirectAttributes.addFlashAttribute("message",
                     "Sync applied: " + applied.getNewItems().size() + " added, "
                     + applied.getRemovedItems().size() + " removed, "
-                    + applied.getChangedItems().size() + " changed.");
+                    + applied.getChangedItems().size() + " changed"
+                    + (applied.getRetainedItems().isEmpty() ? "."
+                        : ", " + applied.getRetainedItems().size() + " retained."));
             return "redirect:/campaigns/" + id;
         } catch (Exception e) {
             redirectAttributes.addFlashAttribute("error", "Sync failed: " + e.getMessage());
@@ -718,5 +744,57 @@ public class CampaignController {
                                      HttpSession session,
                                      RedirectAttributes redirectAttributes) {
         return discardItems(id, session, redirectAttributes);
+    }
+
+    // ==================== Decision option helpers ====================
+
+    /**
+     * Value -> display-label map for an item's SS-declared decision options.
+     * Uses the SS-provided label (stashed in contextData as {@code _decisionOptionLabels}
+     * during discovery) when available, otherwise humanizes the raw value.
+     */
+    private java.util.Map<String, String> decisionLabels(ScopeItem item) {
+        java.util.Map<String, String> labels = new java.util.LinkedHashMap<>();
+        Object stashed = item.getContextData() != null ? item.getContextData().get("_decisionOptionLabels") : null;
+        java.util.Map<?, ?> ssLabels = (stashed instanceof java.util.Map) ? (java.util.Map<?, ?>) stashed : java.util.Map.of();
+        List<String> options = item.getDecisionOptions() != null ? item.getDecisionOptions() : List.of();
+        for (String value : options) {
+            Object label = ssLabels.get(value);
+            labels.put(value, label != null ? label.toString() : humanize(value));
+        }
+        return labels;
+    }
+
+    /** Source-System-provided decision prompt/question for the item, if any. */
+    private String decisionPrompt(ScopeItem item) {
+        Object p = item.getContextData() != null ? item.getContextData().get("_decisionPrompt") : null;
+        return p != null ? p.toString() : null;
+    }
+
+    /**
+     * Intersection of decision-option values across all given items, preserving the
+     * order of the first item. A bulk decision must be valid for every item it targets.
+     */
+    private List<String> commonDecisionOptions(List<ScopeItem> items) {
+        if (items == null || items.isEmpty()) return List.of();
+        List<String> common = new java.util.ArrayList<>(
+                items.get(0).getDecisionOptions() != null ? items.get(0).getDecisionOptions() : List.of());
+        for (ScopeItem item : items) {
+            List<String> opts = item.getDecisionOptions() != null ? item.getDecisionOptions() : List.of();
+            common.retainAll(opts);
+        }
+        return common;
+    }
+
+    private String humanize(String value) {
+        if (value == null || value.isBlank()) return value;
+        String[] parts = value.replace('_', ' ').replace('-', ' ').trim().split("\\s+");
+        StringBuilder sb = new StringBuilder();
+        for (String part : parts) {
+            if (sb.length() > 0) sb.append(' ');
+            sb.append(Character.toUpperCase(part.charAt(0)));
+            if (part.length() > 1) sb.append(part.substring(1));
+        }
+        return sb.toString();
     }
 }
