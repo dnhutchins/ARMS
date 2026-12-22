@@ -18,8 +18,11 @@ public interface DecisionRepository extends JpaRepository<Decision, UUID> {
     @Query("SELECT d FROM Decision d WHERE d.scopeItemId = :scopeItemId ORDER BY d.decidedAt DESC")
     List<Decision> findByScopeItemId(@Param("scopeItemId") UUID scopeItemId);
 
-    @Query("SELECT d FROM Decision d WHERE d.scopeItemId = :scopeItemId ORDER BY d.decidedAt DESC")
-    Optional<Decision> findLatestForScopeItem(@Param("scopeItemId") UUID scopeItemId);
+    Optional<Decision> findFirstByScopeItemIdOrderByDecidedAtDesc(UUID scopeItemId);
+
+    Page<Decision> findByCampaignRunIdOrderByDecidedAtDesc(UUID campaignRunId, Pageable pageable);
+
+    long countByScopeItemId(UUID scopeItemId);
 
     @Query("SELECT d FROM Decision d WHERE d.campaignId = :campaignId ORDER BY d.decidedAt DESC")
     Page<Decision> findByCampaignId(@Param("campaignId") UUID campaignId, Pageable pageable);

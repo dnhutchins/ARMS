@@ -7,8 +7,6 @@
 <body>
 <main th:with="currentPage='attest-bulk'">
     <div class="arms-breadcrumb">
-        <a th:href="@{/dashboard}">Dashboard</a>
-        <span class="arms-breadcrumb-sep">/</span>
         <a th:href="@{/attest}">My Items</a>
         <span class="arms-breadcrumb-sep">/</span>
         <span class="arms-breadcrumb-current">Bulk Attest</span>
@@ -16,67 +14,58 @@
 
     <div class="page-header">
         <h1>Bulk Attestation</h1>
-        <p class="page-header-text">Record decisions for multiple scope items at once</p>
+        <p class="page-header-text">Record one decision for several items in the same group</p>
     </div>
 
-    <div class="arms-card">
+    <div class="arms-card mb-4" th:each="group, stat : ${groups}">
         <div class="arms-card-header">
-            <h3 class="arms-card-title"><i class="bi bi-pen"></i> Record Decisions</h3>
+            <h3 class="arms-card-title" th:text="${group.label}">Resource</h3>
+            <small class="text-muted" th:text="${group.campaignName}">Campaign</small>
         </div>
         <div class="arms-card-body">
-            <form th:action="@{/campaigns/attest/bulk}" method="post">
-                <input type="hidden" name="runId" th:value="${runId}"/>
+            <form th:action="@{/attest/bulk}" method="post">
+                <p th:if="${group.prompt != null}" th:text="${group.prompt}">Prompt</p>
 
-                <div class="mb-3">
-                    <label class="form-label" for="scopeItemIds">Scope Items *</label>
-                    <div class="mb-2">
-                        <a href="#" onclick="selectAll(); return false;" style="color:var(--uva-link-blue);">Select All</a>
-                        <span class="text-muted"> | </span>
-                        <a href="#" onclick="deselectAll(); return false;" style="color:var(--uva-link-blue);">Deselect All</a>
+                <fieldset class="mb-3">
+                    <legend class="form-label">People to decide on</legend>
+                    <div class="form-check" th:each="item : ${group.items}">
+                        <input class="form-check-input" type="checkbox" name="itemIds"
+                               th:id="${'item-' + item.id}" th:value="${item.id}"/>
+                        <label class="form-check-label" th:for="${'item-' + item.id}">
+                            <span th:text="${item.subjectLabel}">Subject</span>
+                            <a th:href="@{/attest/{id}(id=${item.id})}" class="ms-2">Details</a>
+                        </label>
                     </div>
-                    <select class="form-select" id="scopeItemIds" name="scopeItemIds"
-                            multiple size="10" required>
-                        <option th:each="item : ${items}"
-                                th:value="${item.id}"
-                                th:text="${item.subjectLabel} + ' (' + ${item.subjectType} + ')'">
-                        </option>
+                </fieldset>
+
+                <div class="mb-3">
+                    <label class="form-label" th:for="${'decision-' + stat.index}">Decision *</label>
+                    <select class="form-select" name="decision" required th:id="${'decision-' + stat.index}">
+                        <option value="">— Select a decision —</option>
+                        <option th:each="option : ${group.options}"
+                                th:value="${option.key}" th:text="${option.value}">Option</option>
                     </select>
-                    <small class="text-muted">Hold Ctrl/Cmd to select multiple items.</small>
                 </div>
 
                 <div class="mb-3">
-                    <label class="form-label" for="decision">Decision *</label>
-                    <select class="form-select" id="decision" name="decision" required>
-                        <option value="">— Select —</option>
-                        <option th:each="opt : ${decisionOptions}"
-                                th:value="${opt}"
-                                th:text="${opt}">
-                        </option>
-                    </select>
-                </div>
-
-                <div class="mb-4">
-                    <label class="form-label" for="comment">Comment</label>
-                    <textarea class="form-control" id="comment" name="comment" rows="2"></textarea>
+                    <label class="form-label" th:for="${'comment-' + stat.index}">Comment <span class="text-muted">(optional)</span></label>
+                    <textarea class="form-control" name="comment" rows="2" maxlength="2000"
+                              th:id="${'comment-' + stat.index}"></textarea>
                 </div>
 
                 <button class="btn-arms btn-arms-orange" type="submit">
-                    <i class="bi bi-check-lg"></i> Submit Bulk Decision
+                    <i class="bi bi-check-lg"></i> Submit for selected
                 </button>
             </form>
         </div>
     </div>
 
-    <script>
-        function selectAll() {
-            var sel = document.getElementById('scopeItemIds');
-            for (var i = 0; i < sel.options.length; i++) sel.options[i].selected = true;
-        }
-        function deselectAll() {
-            var sel = document.getElementById('scopeItemIds');
-            for (var i = 0; i < sel.options.length; i++) sel.options[i].selected = false;
-        }
-    </script>
+    <div class="arms-card" th:if="${#lists.isEmpty(groups)}">
+        <div class="empty-state">
+            <i class="bi bi-check-circle"></i>
+            <p>No pending items. You're all caught up!</p>
+        </div>
+    </div>
 </main>
 </body>
 </html>

@@ -1,5 +1,6 @@
 package edu.virginia.arms.entity;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import edu.virginia.arms.entity.enums.UserRole;
 import jakarta.persistence.*;
 import jakarta.validation.constraints.NotBlank;
@@ -32,6 +33,7 @@ public class User extends BaseEntity {
     @NotBlank(message = "Username is required")
     private String username;
 
+    @JsonIgnore
     @Column(name = "encoded_password", nullable = false, length = 60)
     private String encodedPassword;
 
@@ -45,6 +47,13 @@ public class User extends BaseEntity {
 
     @Column(name = "email", length = 255)
     private String email;
+
+    /**
+     * Opaque identifier Source Systems use for this person as a certifier (§3.1.1),
+     * e.g. "user:dhutchins". When blank, the username is used.
+     */
+    @Column(name = "sarm_identifier", length = 255)
+    private String sarmIdentifier;
 
     @Column(name = "display_name", length = 255)
     @NotBlank(message = "Display name is required")

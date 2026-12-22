@@ -55,6 +55,13 @@ public class ScopeItemDelta {
     private List<ScopeItemDeltaItem> unchangedItems = List.of();
 
     /**
+     * Items the source still lists but sent malformed (§3.3). They stay in scope and their
+     * local copy is left untouched: neither updated nor soft-deleted.
+     */
+    @Builder.Default
+    private List<ScopeItemDeltaItem> malformedItems = List.of();
+
+    /**
      * Total count of items that will change on confirmation.
      */
     public int getChangeCount() {

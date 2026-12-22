@@ -1,6 +1,7 @@
 package edu.virginia.arms.entity;
 
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import edu.virginia.arms.entity.enums.CampaignType;
 import jakarta.persistence.*;
 import lombok.*;
@@ -70,6 +71,7 @@ public class Campaign extends BaseEntity {
     @JoinColumn(name = "certifier_source_connector_id")
     private CertifierSourceConnector certifierSourceConnector;
 
+    @JsonIgnore // Campaign -> runs -> campaign would recurse without end
     @OneToMany(mappedBy = "campaign", cascade = CascadeType.ALL, orphanRemoval = true)
     @OrderBy("startedAt DESC")
     @Builder.Default

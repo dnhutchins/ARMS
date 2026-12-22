@@ -3,6 +3,7 @@ package edu.virginia.arms.repository;
 import edu.virginia.arms.entity.User;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.util.Optional;
@@ -15,6 +16,15 @@ public interface UserRepository extends JpaRepository<User, UUID> {
      * Find an active (non-deleted) user by username.
      */
     Optional<User> findByUsernameAndDeletedAtIsNull(String username);
+
+    /**
+     * Whether a live user other than {@code selfId} already answers to this certifier
+     * identifier: by their SARM identifier, or by their username when they have none.
+     * Mirrors {@link edu.virginia.arms.service.CertifierIdentityService#identifierFor}.
+     */
+    @Query("select count(u) > 0 from User u where u.deletedAt is null and u.id <> :selfId "
+            + "and (u.sarmIdentifier = :identifier or (u.sarmIdentifier is null and u.username = :identifier))")
+    boolean isCertifierIdentifierTaken(@Param("identifier") String identifier, @Param("selfId") UUID selfId);
 
     /**
      * Find an enabled, active user by username — the primary lookup for authentication.

@@ -33,6 +33,18 @@ public class RemediationDispatch extends BaseEntity {
     /**
      * The decision that triggered this remediation (revoke, remove).
      */
+    /** Connector the decision was sent through; scopes event correlation (§7.1). */
+    @Column(name = "connector_id")
+    private UUID connectorId;
+
+    /** The ScopeItem id as the Source System knows it. */
+    @Column(name = "source_scope_item_id", length = 255)
+    private String sourceScopeItemId;
+
+    /** The Decision "id" sent on the wire: the idempotency key (§5.4). */
+    @Column(name = "wire_decision_id", length = 255)
+    private String wireDecisionId;
+
     @Column(name = "triggering_decision", nullable = false, length = 255)
     private String triggeringDecision;
 

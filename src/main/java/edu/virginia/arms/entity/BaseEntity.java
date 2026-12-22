@@ -1,5 +1,6 @@
 package edu.virginia.arms.entity;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.Setter;
@@ -15,6 +16,7 @@ import java.util.UUID;
  * All entities inherit: UUID primary key, audit timestamps, optimistic lock version, and soft delete.
  */
 @MappedSuperclass
+@JsonIgnoreProperties({"hibernateLazyInitializer", "handler"})
 @EntityListeners(BaseEntityListener.class)
 @Getter @Setter
 public abstract class BaseEntity {

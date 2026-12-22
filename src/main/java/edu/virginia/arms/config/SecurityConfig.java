@@ -1,5 +1,17 @@
 package edu.virginia.arms.config;
 
+import edu.virginia.arms.security.SecretTokens;
+import edu.virginia.arms.security.SarmPeer;
+import edu.virginia.arms.security.BearerTokenPrincipalFilter;
+import edu.virginia.arms.repository.SarmSourceConnectorRepository;
+import edu.virginia.arms.entity.Connector;
+import org.springframework.security.web.authentication.AnonymousAuthenticationFilter;
+import org.springframework.http.HttpHeaders;
+import jakarta.servlet.http.HttpServletResponse;
+import java.util.function.Function;
+import java.util.Optional;
+import java.util.Arrays;
+import lombok.extern.slf4j.Slf4j;
 import com.nimbusds.jose.JOSEException;
 import com.nimbusds.jose.JWSObject;
 import com.nimbusds.jose.crypto.MACVerifier;
@@ -42,12 +54,23 @@ import java.text.ParseException;
 import java.util.List;
 
 @Configuration
+@Slf4j
 @EnableWebSecurity
 @EnableMethodSecurity
 @RequiredArgsConstructor
 public class SecurityConfig {
 
+    private static final String[] STAFF = {"ADMIN", "CAMPAIGN_MANAGER", "AUDITOR"};
+
     private final ArmAuthenticationConverter authConverter;
+    private final SarmSourceConnectorRepository sarmSourceRepository;
+
+    /** Shared secret trusted IdPs present to the Intercept Check. Blank refuses every caller. */
+    @Value("${arms.intercept.token:}")
+    private String interceptToken;
+
+    @Value("${arms.cors.allowed-origins:}")
+    private String corsAllowedOrigins;
 
     @Value("${arms.jwt.secret:change-me-in-production-use-a-long-random-string}")
     private String jwtSecret;
@@ -140,17 +163,9 @@ public class SecurityConfig {
         }
     }
 
-    /**
-     * Matcher for API paths that need JWT Bearer token auth.
-     * Covers /arms/api/v1/** (REST API) and /sarm/v1/** (SARM spec APIs).
-     * Excludes /arms/api/v1/intercept/** which is public (called by IdPs).
-     */
     private static final RequestMatcher API_MATCHER = new OrRequestMatcher(
-        List.of(
             new AntPathRequestMatcher("/arms/api/v1/**"),
-            new AntPathRequestMatcher("/sarm/v1/**")
-        )
-    );
+            new AntPathRequestMatcher("/sarm/v1/**"));
 
     /**
      * Health/actuator filter chain — permits all access to health endpoints.
@@ -173,62 +188,87 @@ public class SecurityConfig {
     }
 
     /**
-     * API filter chain — JWT Bearer token auth for REST/SARM endpoints.
-     * Order 1 — only matches /arms/api/v1/** and /sarm/v1/** (not intercept).
-     * The JWT filter is scoped to API paths only, preventing the redirect loop
-     * that occurred when oauth2ResourceServer was configured globally on /**.
+     * SARM event return channel (§7). Each Source System presents the token ARMS issued to it
+     * in the capability exchange, so the token also says which source the event came from.
      */
     @Bean
     @Order(1)
-    public SecurityFilterChain apiFilterChain(HttpSecurity http) throws Exception {
-        // Match API paths but exclude intercept endpoints (public, called by IdPs)
-        RequestMatcher apiWithExclusion = request -> {
-            String path = request.getRequestURI();
-            if (!API_MATCHER.matches(request)) {
-                return false;
-            }
-            // Intercept Check endpoints fail open and are called by IdPs, not JWT clients
-            return !path.startsWith("/arms/api/v1/intercept/")
-                    && !path.startsWith("/sarm/v1/Intercept/");
-        };
+    public SecurityFilterChain sarmEventFilterChain(HttpSecurity http) throws Exception {
+        return machineChain(http, "/sarm/v1/events", "SARM_SOURCE", token ->
+                sarmSourceRepository.findByEventTokenHashAndDeletedAtIsNull(SecretTokens.sha256Hex(token))
+                        .filter(c -> Boolean.TRUE.equals(c.isActive()) && c.getStatus() == Connector.Status.ACTIVE)
+                        .map(c -> new SarmPeer(c.getId(), c.getName())));
+    }
 
+    /**
+     * SARM Intercept Check (§6): trusted IdPs only (§11.3). A misconfigured IdP gets a 401 and,
+     * as it must for any error, fails open (§11.4).
+     */
+    @Bean
+    @Order(2)
+    public SecurityFilterChain sarmInterceptFilterChain(HttpSecurity http) throws Exception {
+        if (interceptToken.isBlank()) {
+            log.warn("arms.intercept.token is not set: every SARM Intercept Check will get 401");
+        }
+        return machineChain(http, "/sarm/v1/Intercept/**", "IDP", token ->
+                !interceptToken.isBlank() && SecretTokens.matches(interceptToken, token)
+                        ? Optional.of("idp") : Optional.empty());
+    }
+
+    private SecurityFilterChain machineChain(HttpSecurity http, String path, String role,
+                                             Function<String, Optional<?>> principalResolver) throws Exception {
         http
-            .securityMatcher(apiWithExclusion)
+            .securityMatcher(new AntPathRequestMatcher(path))
+            .csrf(AbstractHttpConfigurer::disable)
+            .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+            .addFilterBefore(new BearerTokenPrincipalFilter(principalResolver, role),
+                    AnonymousAuthenticationFilter.class)
+            .exceptionHandling(ex -> ex.authenticationEntryPoint((request, response, e) -> {
+                response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+                response.setHeader(HttpHeaders.WWW_AUTHENTICATE, "Bearer");
+                response.setContentType("application/scim+json");
+                response.getWriter().write("{\"schemas\":[\"urn:ietf:params:sarm:api:messages:1.0:Error\"],"
+                        + "\"status\":\"401\",\"detail\":\"A valid bearer token is required.\"}");
+            }))
+            .authorizeHttpRequests(auth -> auth.anyRequest().hasRole(role));
+        return http.build();
+    }
+
+    /**
+     * API filter chain — JWT Bearer tokens for the REST API. Only the intercept health probe
+     * is public; roles are enforced by @PreAuthorize on the controllers.
+     */
+    @Bean
+    @Order(3)
+    public SecurityFilterChain apiFilterChain(HttpSecurity http) throws Exception {
+        http
+            .securityMatcher(API_MATCHER)
             .cors(cors -> cors.configurationSource(corsConfigurationSource()))
             .csrf(AbstractHttpConfigurer::disable)
             .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-
             .authorizeHttpRequests(auth -> auth
-                // SARM spec-compliant APIs
-                .requestMatchers(HttpMethod.GET, "/sarm/v1/**").authenticated()
-                .requestMatchers(HttpMethod.POST, "/sarm/v1/**").authenticated()
-                // Other REST API endpoints require JWT
-                .requestMatchers("/arms/api/v1/**").authenticated()
+                .requestMatchers(new AntPathRequestMatcher("/arms/api/v1/intercept/health")).permitAll()
+                .anyRequest().authenticated()
             )
-
-            // JWT Bearer token auth
             .oauth2ResourceServer(oauth2 -> oauth2
-                .jwt(jwt -> jwt
-                    .jwtAuthenticationConverter(authConverter)
-                )
-            );
+                .jwt(jwt -> jwt.jwtAuthenticationConverter(authConverter)));
 
         return http.build();
     }
 
     /**
      * Web UI filter chain — form login, Thymeleaf pages, static resources.
-     * Order 2 (lowest priority) — catches everything not handled by health (0) or API (1).
+     * Order 4 (lowest priority) — catches everything the machine and API chains do not.
      * Does NOT configure oauth2ResourceServer — that would intercept /login and create
      * a redirect loop because the JWT filter runs before authorizeHttpRequests rules.
      */
     @Bean
-    @Order(2)
+    @Order(4)
     public SecurityFilterChain webUiFilterChain(HttpSecurity http) throws Exception {
         http
             .securityMatcher(new AntPathRequestMatcher("/**"))
             .cors(cors -> cors.configurationSource(corsConfigurationSource()))
-            .csrf(AbstractHttpConfigurer::disable)
+            // CSRF stays on: this chain uses a session cookie. Thymeleaf adds the token to th:action forms.
             .headers(headers -> headers.frameOptions(HeadersConfigurer.FrameOptionsConfig::sameOrigin))
             .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED))
 
@@ -239,35 +279,15 @@ public class SecurityConfig {
             )
 
             .authorizeHttpRequests(auth -> auth
-                // Public health and actuator endpoints (also handled by health chain at Order 0)
-                .requestMatchers("/actuator/health").permitAll()
-                .requestMatchers("/actuator/info").permitAll()
+                .requestMatchers("/login", "/error", "/favicon.ico",
+                        "/css/**", "/js/**", "/images/**", "/img/**").permitAll()
 
-                // Login/logout pages — always public
-                .requestMatchers("/login", "/css/**", "/js/**", "/images/**", "/img/**").permitAll()
-
-                // Intercept Check API — can be called by trusted IdPs
-                // In production, restrict to specific client IPs or require mTLS
-                .requestMatchers(HttpMethod.GET, "/arms/api/v1/intercept/**").permitAll()
-                // SARM v0.3 §6 Intercept Check — verdict-only, fail-open, IdP-callable (§11.3)
-                .requestMatchers(HttpMethod.GET, "/sarm/v1/Intercept/**").permitAll()
-
-                // SARM spec-compliant Scope Discovery and Decision Notification APIs
-                // These are for machine-to-machine auth (OAuth 2.0 Bearer / mTLS)
-                .requestMatchers(HttpMethod.GET, "/sarm/v1/**").authenticated()
-                .requestMatchers(HttpMethod.POST, "/sarm/v1/**").authenticated()
-
-                // Thymeleaf UI pages (require authentication)
-                .requestMatchers("/attest/**").authenticated()
-                .requestMatchers("/intercept/list").authenticated()
+                // First match wins, so narrower paths come first.
+                .requestMatchers("/admin/audit").hasAnyRole("ADMIN", "AUDITOR")
+                .requestMatchers("/admin/runs/**").hasAnyRole(STAFF)
                 .requestMatchers("/admin/**").hasRole("ADMIN")
-                .requestMatchers("/admin/campaigns/**").hasRole("ADMIN")
-                .requestMatchers("/admin/runs/**").hasAnyRole("ADMIN", "CAMPAIGN_MANAGER")
-                .requestMatchers("/admin/audit").hasRole("AUDITOR")
-                .requestMatchers("/admin/users/**").hasRole("ADMIN")
-
-                // REST API endpoints (JWT Bearer via the API filter chain at Order 1)
-                .requestMatchers("/arms/api/v1/**").authenticated()
+                .requestMatchers("/campaigns/**").hasAnyRole(STAFF)
+                .requestMatchers("/connectors/**").hasAnyRole(STAFF)
 
                 .anyRequest().authenticated()
             )
@@ -276,7 +296,8 @@ public class SecurityConfig {
             .formLogin(form -> form
                 .loginPage("/login")
                 .permitAll()
-                .defaultSuccessUrl("/dashboard", true)
+                // Not "always": an intercepted user must land on the page the IdP sent them to.
+                .defaultSuccessUrl("/dashboard", false)
                 .failureUrl("/login?error")
             )
 
@@ -293,7 +314,8 @@ public class SecurityConfig {
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration config = new CorsConfiguration();
-        config.setAllowedOrigins(List.of("*")); // Restrict in production
+        config.setAllowedOrigins(Arrays.stream(corsAllowedOrigins.split(","))
+                .map(String::trim).filter(origin -> !origin.isEmpty()).toList());
         config.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "OPTIONS"));
         config.setAllowedHeaders(List.of("*"));
         config.setExposedHeaders(List.of("ETag"));

@@ -1,5 +1,6 @@
 package edu.virginia.arms.entity;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import lombok.*;
 
@@ -73,6 +74,7 @@ public class AuthSourceConnector extends Connector {
     public String getClientId() { return clientId; }
     public void setClientId(String clientId) { this.clientId = clientId; }
 
+    @JsonIgnore
     public String getClientSecretEncrypted() { return clientSecretEncrypted; }
     public void setClientSecretEncrypted(String clientSecretEncrypted) { this.clientSecretEncrypted = clientSecretEncrypted; }
 

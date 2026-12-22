@@ -25,6 +25,7 @@ if [ -d /run/secrets ]; then
     load_secret db_username      DB_USERNAME
     load_secret jwt_secret       ARMS_JWT_SECRET
     load_secret cors_origins     ARMS_CORS_ORIGINS
+    load_secret intercept_token  ARMS_INTERCEPT_TOKEN
 fi
 
 echo "Starting ARMS application with profile: ${SPRING_PROFILES_ACTIVE:-prod}"

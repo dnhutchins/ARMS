@@ -304,7 +304,7 @@ public class ConnectorController {
         request.setId(connector.getId());
         request.setName(connector.getName());
         request.setBaseUrl(connector.getBaseUrl());
-        request.setBearerToken(connector.getBearerToken());
+        // The stored token is never sent to the browser; a blank field keeps it.
         request.setStatus(connector.getStatus().name());
         addEditFormAttrs(model, id);
         model.addAttribute("connector", request);
@@ -445,7 +445,7 @@ public class ConnectorController {
                                  RedirectAttributes redirectAttributes) {
         try {
             // Fetch items from the source system
-            List<SarmScopeItem> sarmItems = connectorService.fetchScopeItemsForCampaign(campaignId);
+            List<SarmScopeItem> sarmItems = connectorService.fetchScopeItemsForCampaign(campaignId).items();
             // Confirm and persist them at the campaign level
             int count = connectorService.confirmScopeItems(campaignId, sarmItems);
             redirectAttributes.addFlashAttribute("message",

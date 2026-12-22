@@ -1,5 +1,7 @@
 package edu.virginia.arms.controller.web;
 
+import edu.virginia.arms.exception.ResourceNotFoundException;
+import edu.virginia.arms.service.CertifierIdentityService;
 import edu.virginia.arms.entity.Campaign;
 import edu.virginia.arms.entity.ScopeItem;
 import edu.virginia.arms.repository.CampaignRepository;
@@ -26,6 +28,7 @@ public class InterceptController {
 
     private final CampaignRepository campaignRepository;
     private final ScopeItemRepository scopeItemRepository;
+    private final CertifierIdentityService certifierIdentity;
 
     /**
      * Intercept decision screen shown after IdP redirect.
@@ -38,11 +41,14 @@ public class InterceptController {
             Authentication principal) {
 
         Campaign campaign = campaignRepository.findById(campaignId)
-                .orElseThrow(() -> new RuntimeException("Campaign not found: " + campaignId));
+                .orElseThrow(() -> new ResourceNotFoundException("Campaign", campaignId.toString()));
 
         // Find pending items for this user in this campaign
         String eppn = principal.getName();
-        List<ScopeItem> pendingItems = scopeItemRepository.findPendingForUser(eppn);
+        List<ScopeItem> pendingItems = scopeItemRepository
+                .findPendingForCertifier(certifierIdentity.identifierFor(eppn)).stream()
+                .filter(item -> item.getCampaign().getId().equals(campaignId))
+                .toList();
 
         model.addAttribute("campaign", campaign);
         model.addAttribute("pendingItems", pendingItems);

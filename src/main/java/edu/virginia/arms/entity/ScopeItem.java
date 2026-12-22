@@ -112,7 +112,7 @@ public class ScopeItem extends BaseEntity {
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "decision_options", columnDefinition = "jsonb")
     @Builder.Default
-    private List<String> decisionOptions = List.of("approve", "revoke", "remove", "defer", "abstain");
+    private List<String> decisionOptions = List.of();
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "decision_id")
@@ -165,7 +165,7 @@ public class ScopeItem extends BaseEntity {
     @PrePersist
     public void prePersist() {
         if (contextData == null) contextData = new HashMap<>();
-        if (decisionOptions == null) decisionOptions = List.of("approve", "revoke", "remove", "defer", "abstain");
+        if (decisionOptions == null) decisionOptions = List.of();
         if (reminderCount == null) reminderCount = 0;
         if (deferralCount == null) deferralCount = 0;
         if (status == null) status = "pending";

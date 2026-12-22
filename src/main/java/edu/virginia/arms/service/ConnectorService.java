@@ -1,5 +1,9 @@
 package edu.virginia.arms.service;
 
+import org.springframework.beans.factory.annotation.Value;
+import edu.virginia.arms.security.SecretTokens;
+import edu.virginia.arms.exception.SarmProtocolException;
+import edu.virginia.arms.exception.DecisionNotificationException;
 import edu.virginia.arms.entity.Campaign;
 import edu.virginia.arms.entity.CampaignRun;
 import edu.virginia.arms.entity.Connector;
@@ -67,6 +71,10 @@ public class ConnectorService {
     private final RemediationDispatchRepository remediationDispatchRepository;
     private final DecisionRepository decisionRepository;
 
+    /** Public URL of this deployment; required for Source Systems to reach the event endpoint. */
+    @Value("${arms.base-url:}")
+    private String armsBaseUrl;
+
     @Transactional
     public SarmSourceConnector createSarmSourceConnector(SarmSourceConnector connector) {
         connector = sarmSourceRepository.save(connector);
@@ -126,41 +134,49 @@ public class ConnectorService {
         connector = sarmSourceRepository.save(connector);
         log.info("Registered connector: {} (type: SARM_SOURCE) — performing handshake", connector.getName());
 
-        // Perform the handshake immediately
-        try {
-            SarmCapabilitiesResponse response = sarmClient.capabilitiesHandshake(
-                    connector.getBaseUrl(), connector.getBearerToken());
+        // A failure rolls the registration back, so no half-configured connector is left.
+        exchangeCapabilities(connector);
+        return sarmSourceRepository.save(connector);
+    }
 
-            // Store handshake results on the connector entity
-            connector.setConformanceLevel(response.getConformanceLevel());
-            connector.setSigningCertificateThumbprint(
-                    response.getSigning() != null && response.getSigning().getAlgorithms() != null
-                            ? String.join(",", response.getSigning().getAlgorithms())
-                            : null);
-            connector.setLastSyncStatus("handshake_ok");
-            connector.setLastSyncAt(Instant.now());
-
-            // Store the full response as transient state for the confirm step
-            connector.setPendingHandshakeResponse(new HashMap<String, Object>() {{
-                put("conformanceLevel", response.getConformanceLevel());
-                put("supportsAsync", response.getSupportsAsync());
-                put("supportsConditionalGet", response.getSupportsConditionalGet());
-                put("events", response.getEvents());
-                put("signing", response.getSigning());
-            }});
-
-            sarmSourceRepository.save(connector);
-
-            log.info("Handshake successful for connector {}: conformance={}, events={}",
-                    connector.getName(), response.getConformanceLevel(), response.getEvents());
-            return connector;
-        } catch (Exception e) {
-            connector.setLastSyncStatus("handshake_failed: " + e.getMessage());
-            connector.setLastSyncAt(Instant.now());
-            sarmSourceRepository.save(connector);
-            log.error("Handshake failed for connector {}: {}", connector.getName(), e.getMessage());
-            throw new RuntimeException("SARM handshake failed for '" + connector.getName() + "': " + e.getMessage(), e);
+    /**
+     * Run the capability exchange (§4.7) and hold the source's answer for the admin to review.
+     *
+     * <p>When ARMS knows its public URL it declares a return channel, which is what lets a
+     * source process decisions asynchronously. The channel carries a token unique to this
+     * source: ARMS keeps only its hash, and uses it both to authenticate inbound events and to
+     * tell which source sent them. Every exchange issues a new token.</p>
+     */
+    private SarmCapabilitiesResponse exchangeCapabilities(SarmSourceConnector connector) {
+        String eventToken = null;
+        Map<String, Object> returnChannel = null;
+        if (armsBaseUrl != null && !armsBaseUrl.isBlank()) {
+            eventToken = SecretTokens.generate();
+            returnChannel = Map.of(
+                    "type", "webhook",
+                    "url", armsBaseUrl.replaceAll("/+$", "") + "/sarm/v1/events",
+                    "authorization", Map.of("scheme", "Bearer", "token", eventToken));
+        } else {
+            log.warn("arms.base-url is not set: declaring no return channel, so {} must stay synchronous",
+                    connector.getName());
         }
+
+        SarmCapabilitiesResponse response = sarmClient.capabilitiesHandshake(
+                connector.getBaseUrl(), connector.getBearerToken(), returnChannel);
+
+        connector.setEventTokenHash(eventToken != null ? SecretTokens.sha256Hex(eventToken) : null);
+        connector.setConformanceLevel(response.getConformanceLevel());
+        connector.setLastSyncStatus("handshake_ok");
+        connector.setLastSyncAt(Instant.now());
+
+        Map<String, Object> pending = new HashMap<>();
+        pending.put("conformanceLevel", response.getConformanceLevel());
+        pending.put("supportsAsync", response.getSupportsAsync());
+        pending.put("supportsConditionalGet", response.getSupportsConditionalGet());
+        pending.put("events", response.getEvents());
+        pending.put("signing", response.getSigning());
+        connector.setPendingHandshakeResponse(pending);
+        return response;
     }
 
     /**
@@ -244,25 +260,19 @@ public class ConnectorService {
         return sarmSourceRepository.findByActiveTrueAndDeletedAtIsNull();
     }
 
-    @Transactional
+    @Transactional(noRollbackFor = SarmProtocolException.class)
     public SarmSourceConnector testConnector(UUID id) {
         SarmSourceConnector connector = getSarmSourceConnector(id);
-
         try {
-            // Attempt to ping the source system
-            String response = pingSourceSystem(connector);
-            connector.setLastSyncStatus("connected");
-            connector.setLastSyncAt(java.time.Instant.now());
-            connector = sarmSourceRepository.save(connector);
-            log.info("Connector {} test successful", connector.getName());
-            return connector;
-        } catch (Exception e) {
-            log.error("Connector {} test failed: {}", connector.getName(), e.getMessage());
-            connector.setLastSyncStatus("error: " + e.getMessage());
-            connector.setLastSyncAt(java.time.Instant.now());
-            connector = sarmSourceRepository.save(connector);
-            throw new RuntimeException("Connector test failed: " + e.getMessage());
+            // One item is enough to prove reachability, credentials, and that this is SARM.
+            sarmClient.fetchScopeItemPage(connector.getBaseUrl(), 1, 1, connector.getBearerToken());
+        } catch (SarmProtocolException e) {
+            recordSyncFailure(connector, "test_failed", e);
+            throw e;
         }
+        connector.setLastSyncStatus("connected");
+        connector.setLastSyncAt(Instant.now());
+        return sarmSourceRepository.save(connector);
     }
 
     // ==================== SARM Handshake & Discovery ====================
@@ -294,43 +304,24 @@ public class ConnectorService {
      * @param id the connector to handshake with
      * @return the source system's capabilities response
      */
-    @Transactional
+    @Transactional(noRollbackFor = SarmProtocolException.class)
     public SarmCapabilitiesResponse performHandshake(UUID id) {
         SarmSourceConnector connector = getSarmSourceConnector(id);
         try {
-            SarmCapabilitiesResponse response = sarmClient.capabilitiesHandshake(
-                    connector.getBaseUrl(), connector.getBearerToken());
-
-            // Store handshake results on the connector entity
-            connector.setConformanceLevel(response.getConformanceLevel());
-            connector.setSigningCertificateThumbprint(
-                    response.getSigning() != null && response.getSigning().getAlgorithms() != null
-                            ? String.join(",", response.getSigning().getAlgorithms())
-                            : null);
-            connector.setLastSyncStatus("handshake_ok");
-            connector.setLastSyncAt(Instant.now());
-
-            // Store the full response as transient state for the confirm step
-            connector.setPendingHandshakeResponse(new HashMap<String, Object>() {{
-                put("conformanceLevel", response.getConformanceLevel());
-                put("supportsAsync", response.getSupportsAsync());
-                put("supportsConditionalGet", response.getSupportsConditionalGet());
-                put("events", response.getEvents());
-                put("signing", response.getSigning());
-            }});
-
-            sarmSourceRepository.save(connector);
-
-            log.info("Handshake successful for connector {}: conformance={}, events={}",
-                    connector.getName(), response.getConformanceLevel(), response.getEvents());
-            return response;
-        } catch (Exception e) {
-            connector.setLastSyncStatus("handshake_failed: " + e.getMessage());
-            connector.setLastSyncAt(Instant.now());
-            sarmSourceRepository.save(connector);
-            log.error("Handshake failed for connector {}: {}", connector.getName(), e.getMessage());
-            throw new RuntimeException("SARM handshake failed: " + e.getMessage(), e);
+            return exchangeCapabilities(connector);
+        } catch (SarmProtocolException e) {
+            recordSyncFailure(connector, "handshake_failed", e);
+            throw e;
         }
+    }
+
+    /** Record why a call to the source failed; callers use noRollbackFor so this is kept. */
+    private void recordSyncFailure(SarmSourceConnector connector, String stage, Exception e) {
+        String status = stage + ": " + e.getMessage();
+        connector.setLastSyncStatus(status.length() > 255 ? status.substring(0, 255) : status);
+        connector.setLastSyncAt(Instant.now());
+        sarmSourceRepository.save(connector);
+        log.error("{} for connector {}: {}", stage, connector.getName(), e.getMessage());
     }
 
     /**
@@ -351,9 +342,12 @@ public class ConnectorService {
 
         connector.setConformanceLevel(conformanceLevel);
         if (events != null && !events.isEmpty()) {
-            connector.getAcceptedEvents().clear();
-            connector.getAcceptedEvents().addAll(events);
+            connector.setAcceptedEvents(new ArrayList<>(events));
         }
+        Map<String, Object> config = new HashMap<>(connector.getConfig() != null ? connector.getConfig() : Map.of());
+        config.put("supportsAsync", pending.get("supportsAsync"));
+        config.put("supportsConditionalGet", pending.get("supportsConditionalGet"));
+        connector.setConfig(config);
         connector.setLastSyncStatus("confirmed");
         connector.setLastSyncAt(Instant.now());
         // Activate the connector after handshake confirmation
@@ -367,96 +361,34 @@ public class ConnectorService {
     }
 
     /**
-     * Idempotently sync scope items from a SARM source system at the campaign level.
-     * Upserts items by source ID, soft-deletes items no longer present at the source.
-     * Items are associated with the campaign but not yet assigned to a run.
+     * Fetch the campaign's scope from its SARM source and apply it in one step. The web UI
+     * does the same in two, with a review of the delta in between.
      *
-     * @param connectorId the connector to query
-     * @param campaignId  the campaign to associate items with
-     * @return count of retrieved items
+     * @return the number of items the source listed
      */
-    @Transactional
-    public int retrieveScopeItems(UUID connectorId, UUID campaignId) {
-        SarmSourceConnector connector = getSarmSourceConnector(connectorId);
+    @Transactional(noRollbackFor = SarmProtocolException.class)
+    public int syncCampaign(UUID campaignId) {
         Campaign campaign = campaignRepository.findById(campaignId)
-                .orElseThrow(() -> new IllegalArgumentException("Campaign not found: " + campaignId));
-
-        try {
-            List<SarmScopeItem> sarmItems = sarmClient.fetchScopeItems(
-                    connector.getBaseUrl(), connector.getBearerToken());
-
-            // Build a set of source IDs from this fetch
-            Set<String> sourceIds = new HashSet<>();
-            for (SarmScopeItem item : sarmItems) {
-                sourceIds.add(item.getId());
-            }
-
-            // Find existing items for this campaign (including soft-deleted for reference)
-            List<ScopeItem> existingItems = scopeItemRepository.findByCampaignId(campaignId);
-            Map<String, ScopeItem> existingBySourceId = new HashMap<>();
-            for (ScopeItem existing : existingItems) {
-                if (existing.getSourceId() != null && existing.getDeletedAt() == null) {
-                    existingBySourceId.put(existing.getSourceId(), existing);
-                }
-            }
-
-            // Upsert: update existing or insert new
-            int added = 0, updated = 0;
-            for (SarmScopeItem sarmItem : sarmItems) {
-                ScopeItem existing = existingBySourceId.get(sarmItem.getId());
-                if (existing != null) {
-                    // Update existing item — preserve decision history
-                    updateScopeItemFromSarm(existing, sarmItem, campaign);
-                    existing.setReportedLastSync(true);
-                    scopeItemRepository.save(existing);
-                    updated++;
-                } else {
-                    // Insert new item
-                    ScopeItem scopeItem = mapSarmItemToScopeItem(sarmItem, campaign);
-                    scopeItem.setReportedLastSync(true);
-                    scopeItemRepository.save(scopeItem);
-                    added++;
-                }
-            }
-
-            // Reconcile items no longer present at the source.
-            //  - Items WITH local decision history are retained (soft-delete would discard
-            //    attestation evidence). We only flag reportedLastSync=false so the UI/reports
-            //    can show "no longer reported by the source" while keeping the record.
-            //  - Items WITHOUT any decision record are soft-deleted as before.
-            int removed = 0, retained = 0;
-            for (ScopeItem existing : existingItems) {
-                if (existing.getDeletedAt() == null
-                        && existing.getSourceId() != null
-                        && !sourceIds.contains(existing.getSourceId())) {
-                    if (hasDecisionRecord(existing)) {
-                        existing.setReportedLastSync(false);
-                        scopeItemRepository.save(existing);
-                        retained++;
-                    } else {
-                        existing.softDelete();
-                        scopeItemRepository.save(existing);
-                        removed++;
-                    }
-                }
-            }
-
-            connector.setLastSyncStatus("retrieved:" + added + "new," + updated + "updated,"
-                    + removed + "removed," + retained + "retained");
-            connector.setLastSyncAt(Instant.now());
-            sarmSourceRepository.save(connector);
-
-            log.info("Synced {} scope items from connector {} for campaign {}: {} added, {} updated, "
-                            + "{} removed, {} retained (no longer reported but have decision history)",
-                    sarmItems.size(), connector.getName(), campaignId, added, updated, removed, retained);
-            return added + updated;
-        } catch (Exception e) {
-            connector.setLastSyncStatus("retrieve_failed: " + e.getMessage());
-            connector.setLastSyncAt(Instant.now());
-            sarmSourceRepository.save(connector);
-            log.error("Scope retrieval failed for connector {}: {}", connector.getName(), e.getMessage());
-            throw new RuntimeException("Scope retrieval failed: " + e.getMessage(), e);
+                .orElseThrow(() -> new ResourceNotFoundException("Campaign", campaignId.toString()));
+        SarmSourceConnector connector = campaign.getSarmSourceConnector();
+        if (connector == null) {
+            throw new IllegalStateException("Campaign has no SARM source connector configured");
         }
+
+        SarmClient.ScopeSnapshot scope;
+        try {
+            scope = sarmClient.fetchScope(connector.getBaseUrl(), connector.getBearerToken());
+        } catch (SarmProtocolException e) {
+            recordSyncFailure(connector, "retrieve_failed", e);
+            throw e;
+        }
+
+        applyScopeItemDelta(campaignId, computeScopeItemDelta(campaignId, scope));
+        int count = confirmScopeItems(campaignId, scope.items());
+        connector.setLastSyncStatus("retrieved: " + count + " items");
+        connector.setLastSyncAt(Instant.now());
+        sarmSourceRepository.save(connector);
+        return count;
     }
 
     /**
@@ -514,15 +446,17 @@ public class ConnectorService {
         existing.setSubjectLabel(sarmItem.getSubjectLabel());
         existing.setResourceId(sarmItem.getResourceId());
         existing.setResourceLabel(sarmItem.getResourceLabel());
+        // Follow a changed hint, but keep an assignment that was overridden in ARMS (§3.3).
+        if (Objects.equals(existing.getAssignedCertifierId(), existing.getCertifierHint())) {
+            existing.setAssignedCertifierId(sarmItem.getCertifierHint());
+        }
         existing.setCertifierHint(sarmItem.getCertifierHint());
-        existing.setAssignedCertifierId(sarmItem.getCertifierHint());
         existing.setContextData(contextData);
-        existing.setDecisionOptions(sarmItem.getDecisionOptions() != null
-                ? sarmItem.getDecisionOptions().stream()
-                    .map(SarmScopeItem.SarmDecisionOption::getValue)
-                    .toList()
-                : List.of("approve", "revoke", "remove", "defer", "abstain"));
-        existing.setDueDate(java.time.Instant.now().plusSeconds(7 * 86400L));
+        existing.setDecisionOptions(optionValues(sarmItem));
+        existing.setReportedLastSync(true);
+        if (existing.getDueDate() == null) {
+            existing.setDueDate(Instant.now().plusSeconds(7 * 86400L));
+        }
         // Source-of-truth reconciliation (SARM §4). The Source System is authoritative
         // for what is OUTSTANDING. Because the SS re-returned this item in ScopeItems,
         // it is still outstanding there — the local decision did not (or has not yet)
@@ -549,11 +483,17 @@ public class ConnectorService {
                 existing.setDecision(null);
                 existing.setStatus("pending");
                 existing.setReminderCount(0);
+                existing.setDueDate(Instant.now().plusSeconds(7 * 86400L));
             }
         } else {
             existing.setStatus("pending");
             existing.setReminderCount(0);
         }
+    }
+
+    /** Values the Source System declared, in its order. SarmClient drops items with none (§3.3.1). */
+    private static List<String> optionValues(SarmScopeItem item) {
+        return item.getDecisionOptions().stream().map(SarmScopeItem.SarmDecisionOption::getValue).toList();
     }
 
     /**
@@ -605,11 +545,7 @@ public class ConnectorService {
                 .certifierHint(sarmItem.getCertifierHint())
                 .assignedCertifierId(sarmItem.getCertifierHint())
                 .contextData(contextData)
-                .decisionOptions(sarmItem.getDecisionOptions() != null
-                        ? sarmItem.getDecisionOptions().stream()
-                            .map(SarmScopeItem.SarmDecisionOption::getValue)
-                            .toList()
-                        : List.of("approve", "revoke", "remove", "defer", "abstain"))
+                .decisionOptions(optionValues(sarmItem))
                 .dueDate(java.time.Instant.now().plusSeconds(7 * 86400L))
                 .status("pending")
                 .build();
@@ -638,7 +574,7 @@ public class ConnectorService {
      * @return list of scope items from the source system
      */
     @Transactional(readOnly = true)
-    public List<SarmScopeItem> fetchScopeItemsForCampaign(UUID campaignId) {
+    public SarmClient.ScopeSnapshot fetchScopeItemsForCampaign(UUID campaignId) {
         Campaign campaign = campaignRepository.findById(campaignId)
                 .orElseThrow(() -> new ResourceNotFoundException("Campaign", campaignId.toString()));
 
@@ -647,8 +583,7 @@ public class ConnectorService {
             throw new IllegalStateException("Campaign has no SARM source connector configured");
         }
 
-        return sarmClient.fetchScopeItems(
-                connector.getBaseUrl(), connector.getBearerToken());
+        return sarmClient.fetchScope(connector.getBaseUrl(), connector.getBearerToken());
     }
 
     /**
@@ -666,26 +601,18 @@ public class ConnectorService {
 
         int added = 0, updated = 0;
         for (SarmScopeItem sarmItem : sarmItems) {
-            Optional<ScopeItem> existing = scopeItemRepository.findBySourceIdAndDeletedAtIsNull(sarmItem.getId());
+            // Live row first; otherwise revive the newest soft-deleted one, keeping its history.
+            Optional<ScopeItem> existing = scopeItemRepository.findLiveBySourceId(campaignId, sarmItem.getId())
+                    .or(() -> scopeItemRepository.findAllBySourceId(campaignId, sarmItem.getId()).stream().findFirst());
             if (existing.isPresent()) {
-                updateScopeItemFromSarm(existing.get(), sarmItem, campaign);
-                scopeItemRepository.save(existing.get());
+                ScopeItem item = existing.get();
+                item.setDeletedAt(null);
+                updateScopeItemFromSarm(item, sarmItem, campaign);
+                scopeItemRepository.save(item);
                 updated++;
             } else {
-                // A previously soft-deleted item may still hold this source_id. Resurrect
-                // it instead of inserting a duplicate, which would violate the unique index.
-                Optional<ScopeItem> deleted = scopeItemRepository.findBySourceId(sarmItem.getId());
-                if (deleted.isPresent()) {
-                    ScopeItem item = deleted.get();
-                    item.setDeletedAt(null);
-                    updateScopeItemFromSarm(item, sarmItem, campaign);
-                    scopeItemRepository.save(item);
-                    updated++;
-                } else {
-                    ScopeItem scopeItem = mapSarmItemToScopeItem(sarmItem, campaign);
-                    scopeItemRepository.save(scopeItem);
-                    added++;
-                }
+                scopeItemRepository.save(mapSarmItemToScopeItem(sarmItem, campaign));
+                added++;
             }
         }
 
@@ -751,71 +678,72 @@ public class ConnectorService {
             return null;
         }
 
-        // Idempotency key (§5.4): stable across retries. Prefer the Decision id, fall
-        // back to the stored idempotency key.
-        String decisionId = decision.getId() != null
-                ? decision.getId().toString()
-                : decision.getIdempotencyKey();
+        // The idempotency key is the Decision id on the wire (§5.4), stable across retries.
+        String decisionId = decision.getIdempotencyKey();
+        String decidedAt = decision.getDecidedAt().toString();
 
         SarmDecision wire = SarmDecision.builder()
                 .schemas(List.of(SarmDecision.SCHEMA))
                 .id(decisionId)
+                // No "meta": §3.1 asks for one, but decision.schema.json makes it optional and
+                // the SARM toolkit bridge answers 400 to it (it expects meta.resource_type).
                 .scopeItemId(item.getSourceId())
                 .decision(decision.getDecision())
                 .certifierId(decision.getCertifierId())
-                .decidedAt(decision.getDecidedAt() != null ? decision.getDecidedAt().toString() : Instant.now().toString())
+                .decidedAt(decidedAt)
                 .channel(decision.getChannel())
                 .comment(decision.getComment())
                 .delegatedFrom(decision.getDelegatedFrom())
                 .build();
 
-        RemediationDispatch dispatch = RemediationDispatch.builder()
-                .scopeItemId(item.getId())
-                .campaignId(campaign.getId())
-                .triggeringDecision(decision.getDecision())
-                .target(connector.getBaseUrl())
-                .action("sarm.decision")
-                .status("pending")
-                .build();
-
         SarmClient.DecisionAck ack;
         try {
-            ack = sarmClient.sendDecision(
-                    connector.getBaseUrl(), wire, connector.getBearerToken());
-        } catch (Exception e) {
-            // Transport/infrastructure failure — the submission is NOT confirmed.
-            // Abort so the local decision is not recorded; the certifier can retry.
-            log.error("Decision notification to {} failed for item {}: {}",
-                    connector.getBaseUrl(), item.getId(), e.getMessage());
-            throw new edu.virginia.arms.exception.DecisionNotificationException(
-                    "Could not reach the source system to record this decision: " + e.getMessage()
-                    + ". No decision was recorded — please retry.", 0, e);
+            ack = sarmClient.sendDecision(connector.getBaseUrl(), wire, connector.getBearerToken());
+        } catch (SarmProtocolException e) {
+            throw new DecisionNotificationException(e.getMessage()
+                    + " No decision was recorded; please try again.", 0, e);
+        }
+
+        String reason = ack.detail() != null ? " It said: " + ack.detail() : "";
+        if (ack.refused()) {
+            // 400/409 with a SARM Error are terminal for this request (§5.4).
+            throw new DecisionNotificationException("The source system refused this decision (HTTP "
+                    + ack.status() + "). No decision was recorded." + reason, ack.status());
+        }
+        if (!ack.completed() && !ack.async()) {
+            // Includes a 2xx without a Decision body, which is not a SARM answer (§10).
+            throw new DecisionNotificationException("The source system did not confirm this decision (HTTP "
+                    + ack.status() + "). No decision was recorded; please try again." + reason, ack.status());
+        }
+        String held = ack.held().getDecision();
+        if (held != null && !held.equals(decision.getDecision())) {
+            // The returned body is authoritative (§5.3, §10): the source kept another decision.
+            throw new DecisionNotificationException("The source system already holds a different decision, '"
+                    + held + "', for this item. No decision was recorded.", 409);
         }
 
         Map<String, Object> response = new HashMap<>();
         response.put("httpStatus", ack.status());
-
-        if (ack.recorded() || ack.replayed()) {
-            // 201 recorded / 200 idempotent replay — source acted synchronously.
-            dispatch.confirm(response);
-        } else if (ack.async()) {
-            // 202 accepted — source will act asynchronously; await remediation.confirmed event (§5.4).
-            dispatch.dispatch();
+        RemediationDispatch dispatch = RemediationDispatch.builder()
+                .scopeItemId(item.getId())
+                .campaignId(campaign.getId())
+                .connectorId(connector.getId())
+                .sourceScopeItemId(item.getSourceId())
+                .wireDecisionId(decisionId)
+                .triggeringDecision(decision.getDecision())
+                .target(connector.getBaseUrl())
+                .action("sarm.decision")
+                .build();
+        if (ack.async()) {
+            dispatch.dispatch(); // Awaits remediation.confirmed on the return channel (§5.4).
             dispatch.setResponseData(response);
-        } else if (ack.conflict()) {
-            // 409 — source rejected the decision; terminal until the request changes (§5.4).
-            throw new edu.virginia.arms.exception.DecisionNotificationException(
-                    "The source system rejected this decision (conflict / HTTP 409). "
-                    + "No decision was recorded.", 409);
+            if (connector.getEventTokenHash() == null) {
+                log.warn("{} answered 202 but was never given a return channel; completion cannot be reported",
+                        connector.getName());
+            }
         } else {
-            // 400 undeclared value (§5.5) or other non-2xx.
-            throw new edu.virginia.arms.exception.DecisionNotificationException(
-                    "The source system did not accept this decision (HTTP " + ack.status() + "). "
-                    + "No decision was recorded — please retry.", ack.status());
+            dispatch.confirm(response);
         }
-
-        log.info("Dispatched decision {} for item {} to {} -> HTTP {} (confirmed)",
-                decisionId, item.getId(), connector.getBaseUrl(), ack.status());
         return remediationDispatchRepository.save(dispatch);
     }
 
@@ -830,7 +758,8 @@ public class ConnectorService {
      * @return a ScopeItemDelta describing new, removed, and changed items
      */
     @Transactional(readOnly = true)
-    public ScopeItemDelta computeScopeItemDelta(UUID campaignId, List<SarmScopeItem> sourceItems) {
+    public ScopeItemDelta computeScopeItemDelta(UUID campaignId, SarmClient.ScopeSnapshot scope) {
+        List<SarmScopeItem> sourceItems = scope.items();
         Campaign campaign = campaignRepository.findById(campaignId)
                 .orElseThrow(() -> new ResourceNotFoundException("Campaign", campaignId.toString()));
 
@@ -888,11 +817,15 @@ public class ConnectorService {
 
         // Items in ARMS but not in source. Those with local decision history are RETAINED
         // (consistent with local state — not a change, not soft-deleted); the rest are REMOVED
-        // (will be soft-deleted).
+        // (will be soft-deleted). An item the source still lists but sent malformed is in
+        // neither: it stays in scope and its local copy is left as it is.
+        List<ScopeItemDeltaItem> malformedItems = new ArrayList<>();
         for (ScopeItem existing : existingItems) {
             if (existing.getSourceId() != null && existing.getDeletedAt() == null
                     && !sourceIdSet.contains(existing.getSourceId())) {
-                if (hasDecisionRecord(existing)) {
+                if (scope.malformedIds().contains(existing.getSourceId())) {
+                    malformedItems.add(buildRemovedDeltaItem(existing));
+                } else if (hasDecisionRecord(existing)) {
                     retainedItems.add(buildRemovedDeltaItem(existing));
                 } else {
                     removedItems.add(buildRemovedDeltaItem(existing));
@@ -906,11 +839,12 @@ public class ConnectorService {
                 .retainedItems(retainedItems)
                 .changedItems(changedItems)
                 .unchangedItems(unchangedItems)
+                .malformedItems(malformedItems)
                 .build();
 
-        log.info("Delta for campaign {}: {} new, {} removed, {} retained, {} changed, {} unchanged",
+        log.info("Delta for campaign {}: {} new, {} removed, {} retained, {} changed, {} unchanged, {} malformed at source",
                 campaignId, newItems.size(), removedItems.size(), retainedItems.size(),
-                changedItems.size(), unchangedItems.size());
+                changedItems.size(), unchangedItems.size(), scope.malformedIds().size());
         return delta;
     }
 
@@ -970,19 +904,6 @@ public class ConnectorService {
         if (!oldOptions.equals(newOptions)) {
             deltas.put("decisionOptions", ScopeItemDeltaItem.FieldDelta.builder()
                     .field("Decision Options").oldValue(oldOptions).newValue(newOptions).build());
-        }
-
-        // dueDate
-        if (!Objects.equals(existing.getDueDate(), sarmItem.getMeta() != null && sarmItem.getMeta().getLastModified() != null
-                ? java.time.Instant.now().plusSeconds(7 * 86400L) : null)) {
-            // Only flag dueDate if it's significantly different (more than 1 day)
-            if (existing.getDueDate() != null) {
-                long diffDays = java.time.Duration.between(java.time.Instant.now(), existing.getDueDate()).toDays();
-                if (Math.abs(diffDays - 7) > 1) {
-                    deltas.put("dueDate", ScopeItemDeltaItem.FieldDelta.builder()
-                            .field("Due Date").oldValue(existing.getDueDate()).newValue(null).build());
-                }
-            }
         }
 
         return deltas;
@@ -1052,17 +973,14 @@ public class ConnectorService {
 
         // Add new items
         for (ScopeItemDeltaItem newItem : delta.getNewItems()) {
-            // Find the original SARM item from the campaign's source
-            // (The delta was computed earlier; we need to reconstruct the SARM item)
-            // For now, we'll need the caller to pass the source items separately
-            // This method is called after readFromSource which fetches fresh data
-            log.warn("New item sync not yet implemented for campaign {}: {}", campaignId, newItem.getSourceId());
+            // The delta carries no wire item, so callers follow this with confirmScopeItems.
+            log.debug("New item {} is inserted by confirmScopeItems", newItem.getSourceId());
             added[0]++;
         }
 
         // Soft-delete removed items (these have no local decision history).
         for (ScopeItemDeltaItem removedItem : delta.getRemovedItems()) {
-            Optional<ScopeItem> toRemove = scopeItemRepository.findBySourceIdAndDeletedAtIsNull(removedItem.getSourceId());
+            Optional<ScopeItem> toRemove = scopeItemRepository.findLiveBySourceId(campaignId, removedItem.getSourceId());
             toRemove.ifPresent(item -> {
                 item.softDelete();
                 scopeItemRepository.save(item);
@@ -1073,7 +991,7 @@ public class ConnectorService {
         // Retained items: no longer reported by the source but kept for their decision
         // history. Silently flag reportedLastSync=false — no soft-delete, no user-facing change.
         for (ScopeItemDeltaItem retainedItem : delta.getRetainedItems()) {
-            Optional<ScopeItem> toRetain = scopeItemRepository.findBySourceIdAndDeletedAtIsNull(retainedItem.getSourceId());
+            Optional<ScopeItem> toRetain = scopeItemRepository.findLiveBySourceId(campaignId, retainedItem.getSourceId());
             toRetain.ifPresent(item -> {
                 if (Boolean.TRUE.equals(item.getReportedLastSync())) {
                     item.setReportedLastSync(false);
@@ -1084,7 +1002,7 @@ public class ConnectorService {
 
         // Update changed items
         for (ScopeItemDeltaItem changedItem : delta.getChangedItems()) {
-            Optional<ScopeItem> toUpdate = scopeItemRepository.findBySourceIdAndDeletedAtIsNull(changedItem.getSourceId());
+            Optional<ScopeItem> toUpdate = scopeItemRepository.findLiveBySourceId(campaignId, changedItem.getSourceId());
             toUpdate.ifPresent(item -> {
                 // Update fields that changed
                 if (changedItem.getFieldChanges() != null) {
@@ -1096,8 +1014,10 @@ public class ConnectorService {
                     }
                     if (changedItem.getFieldChanges().containsKey("certifierHint")) {
                         String hint = changedItem.getFieldChanges().get("certifierHint").getNewValue().toString();
+                        if (Objects.equals(item.getAssignedCertifierId(), item.getCertifierHint())) {
+                            item.setAssignedCertifierId(hint);
+                        }
                         item.setCertifierHint(hint);
-                        item.setAssignedCertifierId(hint);
                     }
                     if (changedItem.getFieldChanges().containsKey("contextData")) {
                         // Re-fetch context from source — for now, just log
@@ -1537,19 +1457,4 @@ public class ConnectorService {
             return new HashMap<>();
         }
     }
-
-    /**
-     * Pings the source system to verify connectivity.
-     */
-    private String pingSourceSystem(Connector connector) {
-        if (!(connector instanceof SarmSourceConnector sarm)) {
-            log.warn("Expected SARM_SOURCE connector but got: {}", connector.getClass().getSimpleName());
-            throw new IllegalArgumentException("Only SARM_SOURCE connectors can be pinged");
-        }
-        // In production, this would make an actual HTTP call
-        // For now, simulate a connectivity check
-        log.info("Pinging source system at {}", sarm.getBaseUrl());
-        return "OK";
-    }
-
 }

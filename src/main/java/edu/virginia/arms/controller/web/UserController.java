@@ -103,7 +103,7 @@ public class UserController {
         try {
             Set<UserRole> roles = new HashSet<>(user.getRoles());
             userService.createUser(user.getUsername(), user.getDisplayName(), user.getEmail(),
-                    user.getPassword(), roles);
+                    user.getSarmIdentifier(), user.getPassword(), roles);
             redirectAttributes.addFlashAttribute("message", "User " + user.getDisplayName() + " created successfully");
         } catch (IllegalArgumentException e) {
             redirectAttributes.addFlashAttribute("error", e.getMessage());
@@ -152,7 +152,13 @@ public class UserController {
 
         Set<UserRole> roles = new HashSet<>(user.getRoles());
 
-        userService.updateUser(id, user.getDisplayName(), user.getEmail(), roles, user.getEnabled());
+        try {
+            userService.updateUser(id, user.getDisplayName(), user.getEmail(), user.getSarmIdentifier(),
+                    roles, user.getEnabled());
+        } catch (IllegalArgumentException e) {
+            redirectAttributes.addFlashAttribute("error", e.getMessage());
+            return "redirect:/admin/users/" + id + "/edit";
+        }
 
         redirectAttributes.addFlashAttribute("message", "User " + user.getDisplayName() + " updated successfully");
         return "redirect:/admin/users";

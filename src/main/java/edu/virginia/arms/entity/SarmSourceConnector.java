@@ -1,5 +1,6 @@
 package edu.virginia.arms.entity;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import lombok.*;
 import org.hibernate.annotations.JdbcTypeCode;
@@ -82,6 +83,10 @@ public class SarmSourceConnector extends Connector {
     @Column(name = "pending_handshake_response", columnDefinition = "jsonb")
     private Map<String, Object> pendingHandshakeResponse;
 
+    /** SHA-256 of the token this source presents on the event return channel (§4.7). */
+    @Column(name = "event_token_hash", length = 64)
+    private String eventTokenHash;
+
     // lastSyncStatus / lastSyncAt inherited from Connector
 
     /**
@@ -90,21 +95,28 @@ public class SarmSourceConnector extends Connector {
      * so we wrap the generated builder here.
      */
     // Subtype-specific getters/setters (parent class getters via @Getter on Connector)
+    @JsonIgnore
+    public String getEventTokenHash() { return eventTokenHash; }
+    public void setEventTokenHash(String eventTokenHash) { this.eventTokenHash = eventTokenHash; }
+
     public String getBaseUrl() { return baseUrl; }
     public void setBaseUrl(String baseUrl) { this.baseUrl = baseUrl; }
 
     public String getAuthMethod() { return authMethod; }
     public void setAuthMethod(String authMethod) { this.authMethod = authMethod; }
 
+    @JsonIgnore
     public String getBearerToken() { return bearerToken; }
     public void setBearerToken(String bearerToken) { this.bearerToken = bearerToken; }
 
+    @JsonIgnore
     public String getApiKeyEncrypted() { return apiKeyEncrypted; }
     public void setApiKeyEncrypted(String apiKeyEncrypted) { this.apiKeyEncrypted = apiKeyEncrypted; }
 
     public String getClientId() { return clientId; }
     public void setClientId(String clientId) { this.clientId = clientId; }
 
+    @JsonIgnore
     public String getClientSecretEncrypted() { return clientSecretEncrypted; }
     public void setClientSecretEncrypted(String clientSecretEncrypted) { this.clientSecretEncrypted = clientSecretEncrypted; }
 

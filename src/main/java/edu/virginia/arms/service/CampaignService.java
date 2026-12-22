@@ -1,22 +1,20 @@
 package edu.virginia.arms.service;
 
+import edu.virginia.arms.exception.ConflictException;
+import java.time.ZoneId;
+import java.util.Locale;
 import edu.virginia.arms.dto.request.CampaignCreateRequest;
 import edu.virginia.arms.dto.request.CampaignRunCreateRequest;
 import edu.virginia.arms.dto.request.CampaignUpdateRequest;
-import edu.virginia.arms.dto.request.DecisionRequest;
-import edu.virginia.arms.dto.response.DecisionResponse;
 import edu.virginia.arms.dto.response.SarmScopeItem;
 import edu.virginia.arms.entity.Campaign;
 import edu.virginia.arms.entity.CampaignRun;
-import edu.virginia.arms.entity.Decision;
-import edu.virginia.arms.entity.ScopeItem;
 import edu.virginia.arms.entity.enums.CertifierStrategy;
 import edu.virginia.arms.entity.enums.DefaultAction;
 import edu.virginia.arms.entity.enums.InterceptBehavior;
 import edu.virginia.arms.entity.enums.RemediationPolicy;
 import edu.virginia.arms.repository.CampaignRepository;
 import edu.virginia.arms.repository.CampaignRunRepository;
-import edu.virginia.arms.repository.DecisionRepository;
 import edu.virginia.arms.repository.EmailConnectorRepository;
 import edu.virginia.arms.repository.SarmSourceConnectorRepository;
 import edu.virginia.arms.repository.ScopeItemRepository;
@@ -47,7 +45,6 @@ public class CampaignService {
     private final CampaignRepository campaignRepository;
     private final CampaignRunRepository campaignRunRepository;
     private final ScopeItemRepository scopeItemRepository;
-    private final DecisionRepository decisionRepository;
     private final AuditService auditService;
     private final SarmSourceConnectorRepository sarmSourceConnectorRepository;
     private final EmailConnectorRepository emailConnectorRepository;
@@ -158,7 +155,7 @@ public class CampaignService {
                 ? runConfig.getRemediationPolicy()
                 : RemediationPolicy.NONE;
         DefaultAction defaultAction = runConfig.getDefaultAction() != null
-                ? DefaultAction.valueOf(runConfig.getDefaultAction())
+                ? DefaultAction.valueOf(runConfig.getDefaultAction().trim().toUpperCase(Locale.ROOT))
                 : DefaultAction.ABSTAIN;
         Integer reminderIntervalDays = runConfig.getReminderIntervalDays() != null
                 ? runConfig.getReminderIntervalDays()
@@ -209,14 +206,28 @@ public class CampaignService {
     @Transactional
     public CampaignRun activateRun(UUID runId) {
         CampaignRun run = getRun(runId);
-        run.start();
-        // Set totalItems to the current campaign scope item count
-        // (scope items belong to the campaign, not the run)
-        long itemCount = scopeItemRepository.countByCampaignId(run.getCampaign().getId());
-        run.setTotalItems((int) itemCount);
-        run = campaignRunRepository.save(run);
+        UUID campaignId = run.getCampaign().getId();
+        if (!run.isPending()) {
+            throw new ConflictException("Only a pending run can be activated; this one is " + run.getState() + ".");
+        }
+        if (campaignRunRepository.countActiveRunsByCampaignId(campaignId) > 0) {
+            throw new ConflictException("Campaign already has an active run. Close it first.");
+        }
+        long itemCount = scopeItemRepository.countPendingByCampaignId(campaignId);
+        if (itemCount == 0) {
+            throw new ConflictException("There is nothing pending to attest. Read scope from the source system first.");
+        }
 
-        log.info("Activated campaign run: {} with {} scope items from campaign {}", runId, itemCount, run.getCampaign().getId());
+        run.start();
+        run.setTotalItems((int) itemCount);
+        run = campaignRunRepository.saveAndFlush(run);
+        if (run.getEndDate() != null) {
+            // Items are due when the run ends. This clears the persistence context, so reload.
+            scopeItemRepository.setDueDateForPending(campaignId,
+                    run.getEndDate().plusDays(1).atStartOfDay(ZoneId.systemDefault()).toInstant());
+            run = getRun(runId);
+        }
+        log.info("Activated run {} of campaign {} with {} pending items", runId, campaignId, itemCount);
         return run;
     }
 
@@ -243,130 +254,9 @@ public class CampaignService {
     }
 
     /**
-     * Record a decision on a scope item.
-     */
-    @Transactional
-    public DecisionResponse recordDecision(UUID scopeItemId, DecisionRequest request) {
-        ScopeItem item = scopeItemRepository.findByIdAndDeletedAtIsNull(scopeItemId)
-                .orElseThrow(() -> new edu.virginia.arms.exception.ResourceNotFoundException("ScopeItem", scopeItemId.toString()));
-
-        // Check idempotency key
-        if (request.getIdempotencyKey() != null) {
-            var existing = decisionRepository.findByIdempotencyKey(request.getIdempotencyKey());
-            if (existing.isPresent()) {
-                log.info("Idempotency key {} already used, returning existing decision", request.getIdempotencyKey());
-                Decision e = existing.get();
-                return DecisionResponse.builder()
-                        .decision(e.getDecision())
-                        .certifierId(e.getCertifierId())
-                        .comment(e.getComment())
-                        .channel(e.getChannel())
-                        .build();
-            }
-        }
-
-        Decision decision = Decision.builder()
-                .scopeItemId(item.getId())
-                .decision(request.getDecision())
-                .certifierId(request.getCertifierId())
-                .channel(request.getChannel())
-                .comment(request.getComment())
-                .decidedAt(Instant.now())
-                .idempotencyKey(request.getIdempotencyKey() != null && !request.getIdempotencyKey().isBlank()
-                        ? request.getIdempotencyKey()
-                        : UUID.randomUUID().toString())
-                .build();
-
-        // Notify the source system FIRST (SARM §5) and confirm the submission before
-        // recording anything locally. If the source rejects the decision or is
-        // unreachable, dispatchDecision throws and this transaction rolls back so
-        // nothing is persisted — the error surfaces to the certifier, who can retry.
-        connectorService.dispatchDecision(item, decision);
-
-        decision = decisionRepository.save(decision);
-        item.recordDecision(decision);
-        item = scopeItemRepository.save(item);
-
-        log.info("Recorded decision '{}' on scope item {}", decision.getDecision(), scopeItemId);
-        auditService.logCreate("Decision", decision.getId(), request.getCertifierId(),
-                item.getSubjectLabel(), Map.of("decision", decision.getDecision(), "channel", decision.getChannel()));
-
-        return DecisionResponse.builder()
-                .decision(decision.getDecision())
-                .certifierId(decision.getCertifierId())
-                .comment(decision.getComment())
-                .channel(decision.getChannel())
-                .build();
-    }
-
-    /**
-     * Bulk attestation: record the same decision on multiple scope items.
-     * Scope items are at the campaign level.
-     *
-     * <p>Each item is notified to the source system FIRST (SARM §5); the local
-     * decision is only recorded for items the source confirms. Items the source
-     * rejects or that fail to send are left pending and reported back so the
-     * certifier can retry them. Successfully-recorded items are not rolled back
-     * when a sibling item fails.</p>
-     *
-     * @return a summary of how many items were recorded vs. failed to send
-     */
-    @Transactional
-    public BulkAttestResult bulkAttest(UUID campaignId, List<UUID> scopeItemIds, String decision, String comment) {
-        List<ScopeItem> items = scopeItemRepository.findByIdInAndDeletedAtIsNull(scopeItemIds);
-        int recorded = 0;
-        List<String> failures = new java.util.ArrayList<>();
-        for (ScopeItem item : items) {
-            // Ensure the item belongs to the specified campaign
-            if (!item.getCampaign().getId().equals(campaignId)) {
-                log.warn("Skipping scope item {} — belongs to different campaign", item.getId());
-                continue;
-            }
-            if (!item.isDecided()) {
-                Decision d = Decision.builder()
-                        .scopeItemId(item.getId())
-                        .decision(decision)
-                        .comment(comment)
-                        .channel("web")
-                        .decidedAt(Instant.now())
-                        .idempotencyKey(UUID.randomUUID().toString())
-                        .build();
-                try {
-                    // Notify the source FIRST (SARM §5); only record on confirmation.
-                    connectorService.dispatchDecision(item, d);
-                    d = decisionRepository.save(d);
-                    item.recordDecision(d);
-                    scopeItemRepository.save(item);
-                    recorded++;
-                    log.info("Bulk decision '{}' on scope item {}", decision, item.getId());
-                } catch (edu.virginia.arms.exception.DecisionNotificationException e) {
-                    // Do not record this item locally; leave it pending for retry.
-                    failures.add((item.getSubjectLabel() != null ? item.getSubjectLabel() : item.getId().toString())
-                            + ": " + e.getMessage());
-                    log.warn("Bulk decision for item {} not recorded: {}", item.getId(), e.getMessage());
-                }
-            }
-        }
-        log.info("Bulk attested campaign {}: {} recorded, {} failed to send",
-                campaignId, recorded, failures.size());
-        return new BulkAttestResult(recorded, failures);
-    }
-
-    /**
-     * Result of a bulk attestation: how many items were confirmed and recorded,
-     * and human-readable messages for items the source system rejected or that
-     * failed to send (which remain pending for retry).
-     */
-    public record BulkAttestResult(int recorded, List<String> failures) {
-        public boolean hasFailures() {
-            return failures != null && !failures.isEmpty();
-        }
-    }
-
-    /**
      * Fetch scope items from the campaign's connected SARM source for review.
      */
-    public List<SarmScopeItem> fetchScopeItemsForCampaign(UUID campaignId) {
+    public SarmClient.ScopeSnapshot fetchScopeItemsForCampaign(UUID campaignId) {
         Campaign campaign = getCampaign(campaignId);
         if (campaign.getSarmSourceConnector() == null) {
             throw new IllegalStateException("No SARM source connector configured for this campaign. Edit the campaign to configure one first.");

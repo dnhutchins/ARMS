@@ -82,7 +82,7 @@
                                     <input type="hidden" name="_method" value="DELETE"/>
                                     <button type="submit" class="btn btn-outline-danger btn-sm"
                                             title="Delete"
-                                            th:onclick="'return confirm(\'Delete connector ' + @{${c.name}} + '?\');'">
+                                            onclick="return confirm('Delete this connector?')">
                                         <i class="bi bi-trash"></i>
                                     </button>
                                 </form>

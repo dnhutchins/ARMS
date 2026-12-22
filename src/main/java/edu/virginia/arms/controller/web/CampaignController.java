@@ -1,11 +1,13 @@
 package edu.virginia.arms.controller.web;
 
+import edu.virginia.arms.service.DecisionService;
+import edu.virginia.arms.service.DecisionOptions;
+import edu.virginia.arms.security.DecisionActor;
 import edu.virginia.arms.dto.request.CampaignCreateRequest;
 import edu.virginia.arms.dto.request.CampaignRunCreateRequest;
 import edu.virginia.arms.dto.request.CampaignUpdateRequest;
 import edu.virginia.arms.dto.request.DecisionRequest;
 import edu.virginia.arms.dto.request.DecisionForm;
-import edu.virginia.arms.dto.response.DecisionResponse;
 import edu.virginia.arms.dto.response.ScopeItemDelta;
 import edu.virginia.arms.dto.response.ScopeItemDeltaItem;
 import edu.virginia.arms.dto.response.SarmScopeItem;
@@ -24,6 +26,7 @@ import edu.virginia.arms.repository.CampaignRunRepository;
 import edu.virginia.arms.repository.DecisionRepository;
 import edu.virginia.arms.repository.ScopeItemRepository;
 import edu.virginia.arms.service.CampaignService;
+import edu.virginia.arms.service.SarmClient;
 import edu.virginia.arms.service.ConnectorService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -52,6 +55,7 @@ import java.util.UUID;
 public class CampaignController {
 
     private final CampaignService campaignService;
+    private final DecisionService decisionService;
     private final CampaignRunRepository campaignRunRepository;
     private final CampaignRepository campaignRepository;
     private final ScopeItemRepository scopeItemRepository;
@@ -333,7 +337,7 @@ public class CampaignController {
         var item = scopeItemRepository.findByIdAndDeletedAtIsNull(id)
                 .orElseThrow(() -> new ResourceNotFoundException("ScopeItem", id.toString()));
 
-        Decision decision = decisionRepository.findLatestForScopeItem(id).orElse(null);
+        Decision decision = decisionRepository.findFirstByScopeItemIdOrderByDecidedAtDesc(id).orElse(null);
 
         DecisionForm decisionForm = DecisionForm.builder()
                 .scopeItemId(id)
@@ -347,8 +351,8 @@ public class CampaignController {
         // Present ONLY the decision options the Source System declared for this item
         // (§3.3.1). Submitting a value the SS did not declare is rejected with 400.
         model.addAttribute("decisionOptions", item.getDecisionOptions());
-        model.addAttribute("decisionLabels", decisionLabels(item));
-        model.addAttribute("decisionPrompt", decisionPrompt(item));
+        model.addAttribute("decisionLabels", DecisionOptions.labels(item));
+        model.addAttribute("decisionPrompt", DecisionOptions.prompt(item));
         model.addAttribute("pageTitle", "Decide: " + item.getSubjectLabel());
         return "scope-item-decision";
     }
@@ -448,14 +452,9 @@ public class CampaignController {
             return "redirect:/campaigns/scope-items/" + id;
         }
         try {
-            request.setScopeItemId(id);
-            request.setCertifierId(principal.getName());
-            // Deterministic idempotency key so a retry after a lost/timed-out response is
-            // recognised by the source system as a replay (§5.4), not double-submitted.
-            request.setIdempotencyKey(UUID.nameUUIDFromBytes(
-                    (id + "|" + principal.getName() + "|" + request.getDecision()).getBytes()).toString());
-            DecisionResponse result = campaignService.recordDecision(id, request);
-            redirectAttributes.addFlashAttribute("message", "Decision recorded: " + result.getDecision());
+            request.setIdempotencyKey(null); // Derived by DecisionService; never taken from a form.
+            Decision decision = decisionService.recordDecision(id, request, DecisionActor.from(principal));
+            redirectAttributes.addFlashAttribute("message", "Decision recorded: " + decision.getDecision());
             return "redirect:/campaigns/scope-items/" + id;
         } catch (Exception e) {
             // Notify-first: the source system rejected the decision or was unreachable,
@@ -463,79 +462,6 @@ public class CampaignController {
             redirectAttributes.addFlashAttribute("error", "Failed to record decision: " + e.getMessage());
             return "redirect:/campaigns/scope-items/" + id;
         }
-    }
-
-    /**
-     * Bulk attestation page.
-     * GET /attest/bulk
-     */
-    @GetMapping("/attest/bulk")
-    @PreAuthorize("hasRole('ADMIN') or hasRole('CERTIFIER')")
-    public String bulkAttest(@RequestParam UUID campaignId,
-                              @RequestParam(required = false) String statusFilter,
-                              @PageableDefault(size = 25) Pageable pageable,
-                              Model model) {
-        // Scope items are at the campaign level, not the run level
-        Campaign campaign = campaignRepository.findById(campaignId)
-                .orElseThrow(() -> new ResourceNotFoundException("Campaign", campaignId.toString()));
-
-        Page<ScopeItem> items;
-        if ("decided".equals(statusFilter)) {
-            items = scopeItemRepository.findByCampaignIdAndStatus(campaignId, "decided", pageable);
-        } else {
-            items = scopeItemRepository.findByCampaignIdAndStatus(campaignId, "pending", pageable);
-        }
-
-        // Find the active run for this campaign (if any)
-        List<CampaignRun> activeRuns = campaignRunRepository.findByCampaignIdAndState(campaignId, "active");
-        CampaignRun run = activeRuns.isEmpty() ? null : activeRuns.get(0);
-
-        model.addAttribute("campaignId", campaignId);
-        model.addAttribute("campaign", campaign);
-        model.addAttribute("run", run);
-        model.addAttribute("items", items);
-        model.addAttribute("totalPages", items.getTotalPages());
-        model.addAttribute("page", items.getNumber());
-        model.addAttribute("pageSize", items.getSize());
-        model.addAttribute("statusFilter", statusFilter);
-        // For bulk apply, only offer decision values that EVERY pending item accepts
-        // (intersection of each item's SS-declared options), so one bulk value can't be
-        // rejected by the source for a subset of items (§3.3.1).
-        List<ScopeItem> pendingItems = scopeItemRepository.findByCampaignIdAndStatus(campaignId, "pending");
-        model.addAttribute("decisionOptions", commonDecisionOptions(pendingItems));
-        model.addAttribute("pageTitle", "Bulk Attestation: " + campaign.getName());
-        return "attest/bulk";
-    }
-
-    /**
-     * Bulk attestation submission.
-     * POST /attest/bulk
-     */
-    @PostMapping("/attest/bulk")
-    @PreAuthorize("hasRole('ADMIN') or hasRole('CERTIFIER')")
-    public String bulkAttestSubmit(@RequestParam UUID campaignId,
-                                    @RequestParam List<String> scopeItemIds,
-                                    @RequestParam String decision,
-                                    @RequestParam(required = false) String comment,
-                                    RedirectAttributes redirectAttributes) {
-        try {
-            List<UUID> ids = scopeItemIds.stream()
-                    .map(UUID::fromString)
-                    .toList();
-            CampaignService.BulkAttestResult result = campaignService.bulkAttest(campaignId, ids, decision, comment);
-            if (result.hasFailures()) {
-                redirectAttributes.addFlashAttribute("error",
-                        result.recorded() + " item(s) recorded; " + result.failures().size()
-                        + " could not be sent to the source system and remain pending — please retry. "
-                        + String.join(" | ", result.failures()));
-            } else {
-                redirectAttributes.addFlashAttribute("message",
-                        "Bulk attestation complete for " + result.recorded() + " items.");
-            }
-        } catch (Exception e) {
-            redirectAttributes.addFlashAttribute("error", e.getMessage());
-        }
-        return "redirect:/attest/bulk?campaignId=" + campaignId;
     }
 
     /**
@@ -571,14 +497,15 @@ public class CampaignController {
                                  RedirectAttributes redirectAttributes,
                                  HttpSession session) {
         try {
-            List<SarmScopeItem> sourceItems = campaignService.fetchScopeItemsForCampaign(id);
+            SarmClient.ScopeSnapshot scope = campaignService.fetchScopeItemsForCampaign(id);
+            List<SarmScopeItem> sourceItems = scope.items();
 
             // Compute the delta between local DB and source
-            ScopeItemDelta delta = connectorService.computeScopeItemDelta(id, sourceItems);
+            ScopeItemDelta delta = connectorService.computeScopeItemDelta(id, scope);
 
             // Store both the source items and the delta in session
-            session.setAttribute("sourceScopeItems", sourceItems);
-            session.setAttribute("scopeItemDelta", delta);
+            session.setAttribute("sourceScopeItems:" + id, sourceItems);
+            session.setAttribute("scopeItemDelta:" + id, delta);
 
             redirectAttributes.addFlashAttribute("message",
                     "Read from source: " + sourceItems.size() + " items found. "
@@ -586,7 +513,9 @@ public class CampaignController {
                     + delta.getRemovedItems().size() + " removed, "
                     + delta.getChangedItems().size() + " changed"
                     + (delta.getRetainedItems().isEmpty() ? "."
-                        : ", " + delta.getRetainedItems().size() + " retained (no longer at source, kept for decision record)."));
+                        : ", " + delta.getRetainedItems().size() + " retained (no longer at source, kept for decision record).")
+                    + (scope.malformedIds().isEmpty() ? ""
+                        : " " + scope.malformedIds().size() + " listed by the source were malformed and are left as they are."));
             return "redirect:/campaigns/" + id + "/manage-items";
         } catch (Exception e) {
             redirectAttributes.addFlashAttribute("error", "Read from source failed: " + e.getMessage());
@@ -611,7 +540,7 @@ public class CampaignController {
 
         // Try to get delta from session (computed by readFromSource)
         @SuppressWarnings("unchecked")
-        ScopeItemDelta delta = (ScopeItemDelta) session.getAttribute("scopeItemDelta");
+        ScopeItemDelta delta = (ScopeItemDelta) session.getAttribute("scopeItemDelta:" + id);
 
         // Fallback: if no delta in session, compute a basic view
         if (delta == null) {
@@ -668,9 +597,9 @@ public class CampaignController {
                                HttpSession session,
                                RedirectAttributes redirectAttributes) {
         @SuppressWarnings("unchecked")
-        ScopeItemDelta delta = (ScopeItemDelta) session.getAttribute("scopeItemDelta");
+        ScopeItemDelta delta = (ScopeItemDelta) session.getAttribute("scopeItemDelta:" + id);
         @SuppressWarnings("unchecked")
-        List<SarmScopeItem> sourceItems = (List<SarmScopeItem>) session.getAttribute("sourceScopeItems");
+        List<SarmScopeItem> sourceItems = (List<SarmScopeItem>) session.getAttribute("sourceScopeItems:" + id);
 
         if (delta == null) {
             redirectAttributes.addFlashAttribute("error", "No delta available. Read from source first.");
@@ -679,8 +608,8 @@ public class CampaignController {
 
         if (delta.isUnchanged()) {
             redirectAttributes.addFlashAttribute("message", "No changes detected — nothing to sync.");
-            session.removeAttribute("scopeItemDelta");
-            session.removeAttribute("sourceScopeItems");
+            session.removeAttribute("scopeItemDelta:" + id);
+            session.removeAttribute("sourceScopeItems:" + id);
             return "redirect:/campaigns/" + id;
         }
 
@@ -692,8 +621,8 @@ public class CampaignController {
             int fullCount = campaignService.confirmScopeItems(id, sourceItems != null ? sourceItems : List.of());
 
             // Clear session
-            session.removeAttribute("scopeItemDelta");
-            session.removeAttribute("sourceScopeItems");
+            session.removeAttribute("scopeItemDelta:" + id);
+            session.removeAttribute("sourceScopeItems:" + id);
 
             redirectAttributes.addFlashAttribute("message",
                     "Sync applied: " + applied.getNewItems().size() + " added, "
@@ -717,7 +646,8 @@ public class CampaignController {
     public String discardItems(@PathVariable UUID id,
                                HttpSession session,
                                RedirectAttributes redirectAttributes) {
-        session.removeAttribute("pendingScopeItems");
+        session.removeAttribute("scopeItemDelta:" + id);
+        session.removeAttribute("sourceScopeItems:" + id);
         redirectAttributes.addFlashAttribute("message", "Pending scope items discarded.");
         return "redirect:/campaigns/" + id;
     }
@@ -744,57 +674,5 @@ public class CampaignController {
                                      HttpSession session,
                                      RedirectAttributes redirectAttributes) {
         return discardItems(id, session, redirectAttributes);
-    }
-
-    // ==================== Decision option helpers ====================
-
-    /**
-     * Value -> display-label map for an item's SS-declared decision options.
-     * Uses the SS-provided label (stashed in contextData as {@code _decisionOptionLabels}
-     * during discovery) when available, otherwise humanizes the raw value.
-     */
-    private java.util.Map<String, String> decisionLabels(ScopeItem item) {
-        java.util.Map<String, String> labels = new java.util.LinkedHashMap<>();
-        Object stashed = item.getContextData() != null ? item.getContextData().get("_decisionOptionLabels") : null;
-        java.util.Map<?, ?> ssLabels = (stashed instanceof java.util.Map) ? (java.util.Map<?, ?>) stashed : java.util.Map.of();
-        List<String> options = item.getDecisionOptions() != null ? item.getDecisionOptions() : List.of();
-        for (String value : options) {
-            Object label = ssLabels.get(value);
-            labels.put(value, label != null ? label.toString() : humanize(value));
-        }
-        return labels;
-    }
-
-    /** Source-System-provided decision prompt/question for the item, if any. */
-    private String decisionPrompt(ScopeItem item) {
-        Object p = item.getContextData() != null ? item.getContextData().get("_decisionPrompt") : null;
-        return p != null ? p.toString() : null;
-    }
-
-    /**
-     * Intersection of decision-option values across all given items, preserving the
-     * order of the first item. A bulk decision must be valid for every item it targets.
-     */
-    private List<String> commonDecisionOptions(List<ScopeItem> items) {
-        if (items == null || items.isEmpty()) return List.of();
-        List<String> common = new java.util.ArrayList<>(
-                items.get(0).getDecisionOptions() != null ? items.get(0).getDecisionOptions() : List.of());
-        for (ScopeItem item : items) {
-            List<String> opts = item.getDecisionOptions() != null ? item.getDecisionOptions() : List.of();
-            common.retainAll(opts);
-        }
-        return common;
-    }
-
-    private String humanize(String value) {
-        if (value == null || value.isBlank()) return value;
-        String[] parts = value.replace('_', ' ').replace('-', ' ').trim().split("\\s+");
-        StringBuilder sb = new StringBuilder();
-        for (String part : parts) {
-            if (sb.length() > 0) sb.append(' ');
-            sb.append(Character.toUpperCase(part.charAt(0)));
-            if (part.length() > 1) sb.append(part.substring(1));
-        }
-        return sb.toString();
     }
 }

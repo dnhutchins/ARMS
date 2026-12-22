@@ -1,15 +1,14 @@
 package edu.virginia.arms.controller.web;
 
-import edu.virginia.arms.dto.request.BulkAttestRequest;
 import edu.virginia.arms.dto.request.DecisionRequest;
-import edu.virginia.arms.entity.CampaignRun;
 import edu.virginia.arms.entity.ScopeItem;
-import edu.virginia.arms.repository.CampaignRunRepository;
 import edu.virginia.arms.repository.ScopeItemRepository;
+import edu.virginia.arms.security.DecisionActor;
+import edu.virginia.arms.service.CertifierIdentityService;
+import edu.virginia.arms.service.DecisionOptions;
 import edu.virginia.arms.service.DecisionService;
-import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
-import org.springframework.data.domain.Pageable;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -19,68 +18,95 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 /**
- * Bulk attestation controller.
- * Allows a certifier to record decisions for multiple scope items at once.
+ * Bulk attestation: one answer for several of the certifier's own items.
+ *
+ * <p>Items are grouped by the Source System's {@code resourceId} (§3.3) and by their declared
+ * options, so whichever option is chosen is valid for every item in its group (§3.3.1).</p>
  */
+@Slf4j
 @Controller
 @RequestMapping("/attest")
 @RequiredArgsConstructor
 public class BulkAttestController {
 
-    private final CampaignRunRepository campaignRunRepository;
     private final ScopeItemRepository scopeItemRepository;
+    private final CertifierIdentityService certifierIdentity;
     private final DecisionService decisionService;
 
-    /**
-     * Show bulk attestation form.
-     * GET /attest/bulk
-     */
+    /** Items that can share one answer. */
+    public record BulkGroup(String label, String campaignName, String prompt,
+                            Map<String, String> options, List<ScopeItem> items) {
+    }
+
+    private record GroupKey(UUID campaignId, String resourceId, Map<String, String> options) {
+    }
+
     @GetMapping("/bulk")
     public String showBulkForm(Model model, Authentication principal) {
-        String eppn = principal.getName();
-
-        // Get all active runs with pending items for this user
-        List<CampaignRun> runs = campaignRunRepository.findByStateAndDeletedAtIsNull(
-                "active", Pageable.unpaged()).getContent();
-
-        model.addAttribute("bulkRequest", new BulkAttestRequest());
-        model.addAttribute("runs", runs);
-        model.addAttribute("pendingItems", scopeItemRepository.findPendingForUser(eppn));
+        Map<GroupKey, BulkGroup> groups = new LinkedHashMap<>();
+        String certifierId = certifierIdentity.identifierFor(principal.getName());
+        for (ScopeItem item : scopeItemRepository.findPendingForCertifier(certifierId)) {
+            Map<String, String> options = DecisionOptions.labels(item);
+            GroupKey key = new GroupKey(item.getCampaign().getId(), item.getResourceId(), options);
+            groups.computeIfAbsent(key, k -> new BulkGroup(
+                    item.getResourceLabel() != null ? item.getResourceLabel() : "Other items",
+                    item.getCampaign().getName(), DecisionOptions.prompt(item), options, new ArrayList<>()))
+                    .items().add(item);
+        }
+        model.addAttribute("groups", List.copyOf(groups.values()));
+        model.addAttribute("pageTitle", "Bulk Attestation");
         return "attest/bulk";
     }
 
     /**
-     * Process bulk attestation.
-     * POST /attest/bulk
+     * Each item is its own transaction and its own Decision, so one refusal does not undo
+     * the items the Source System has already accepted.
      */
     @PostMapping("/bulk")
-    public String processBulkAttest(@RequestParam List<String> itemIds,
+    public String processBulkAttest(@RequestParam(required = false) List<UUID> itemIds,
                                     @RequestParam String decision,
                                     @RequestParam(required = false) String comment,
                                     RedirectAttributes redirectAttributes,
                                     Authentication principal) {
-        int successCount = 0;
-        for (String idStr : itemIds) {
+        if (itemIds == null || itemIds.isEmpty()) {
+            redirectAttributes.addFlashAttribute("error", "Select at least one item.");
+            return "redirect:/attest/bulk";
+        }
+
+        DecisionActor actor = DecisionActor.from(principal);
+        int recorded = 0;
+        List<String> failures = new ArrayList<>();
+        for (UUID id : itemIds) {
+            DecisionRequest request = new DecisionRequest();
+            request.setDecision(decision);
+            request.setComment(comment);
+            request.setChannel("bulk");
             try {
-                UUID id = UUID.fromString(idStr);
-                DecisionRequest request = new DecisionRequest();
-                request.setDecision(decision);
-                request.setCertifierId(principal.getName());
-                request.setChannel("web");
-                request.setComment(comment);
-                request.setIdempotencyKey(UUID.randomUUID().toString());
-                decisionService.recordDecision(id, request);
-                successCount++;
+                decisionService.recordDecision(id, request, actor);
+                recorded++;
             } catch (Exception e) {
-                // Continue processing other items
+                log.warn("Bulk decision on item {} was not recorded: {}", id, e.getMessage());
+                String label = scopeItemRepository.findByIdAndDeletedAtIsNull(id)
+                        .map(ScopeItem::getSubjectLabel).orElse("Item " + id);
+                failures.add(label + ": " + e.getMessage());
             }
         }
-        redirectAttributes.addFlashAttribute("success",
-                String.format("Recorded %d decisions.", successCount));
-        return "redirect:/attest";
+
+        if (recorded > 0) {
+            redirectAttributes.addFlashAttribute("message", "Recorded " + recorded
+                    + (recorded == 1 ? " decision." : " decisions."));
+        }
+        if (!failures.isEmpty()) {
+            redirectAttributes.addFlashAttribute("error", failures.size()
+                    + " not recorded and still pending. " + String.join(" | ", failures));
+        }
+        return "redirect:/attest/bulk";
     }
 }

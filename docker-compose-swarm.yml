@@ -13,6 +13,8 @@ secrets:
     file: ./secrets/jwt_secret.txt
   cors_origins:
     file: ./secrets/cors_origins.txt
+  intercept_token:
+    file: ./secrets/intercept_token.txt
 
 # ---------------------------------------------------------------------------
 # Docker Swarm configs — non-sensitive config files, mounted into the
@@ -84,12 +86,16 @@ services:
       - DB_PORT=5432
       - DB_NAME=arms
       - REDIS_HOST=redis
+      # Public URL source systems and IdPs use to reach ARMS. Without it, SARM sources
+      # are never offered a return channel and cannot process decisions asynchronously.
+      - ARMS_BASE_URL=${ARMS_BASE_URL:-}
       - REDIS_PORT=6379
     secrets:
       - db_password
       - db_username
       - jwt_secret
       - cors_origins
+      - intercept_token
     ports:
       - "8080:8080"
     networks:

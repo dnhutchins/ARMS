@@ -1,5 +1,6 @@
 package edu.virginia.arms.controller.web;
 
+import edu.virginia.arms.service.CertifierIdentityService;
 import edu.virginia.arms.entity.ScopeItem;
 import edu.virginia.arms.repository.ScopeItemRepository;
 import lombok.RequiredArgsConstructor;
@@ -25,6 +26,7 @@ import java.util.UUID;
 public class InterceptListController {
 
     private final ScopeItemRepository scopeItemRepository;
+    private final CertifierIdentityService certifierIdentity;
 
     /**
      * List all pending intercept items across active campaigns.
@@ -38,7 +40,7 @@ public class InterceptListController {
             Authentication principal) {
 
         String eppn = principal.getName();
-        List<ScopeItem> allPending = scopeItemRepository.findPendingForUser(eppn);
+        List<ScopeItem> allPending = scopeItemRepository.findPendingForCertifier(certifierIdentity.identifierFor(eppn));
 
         // Filter by status if provided
         if (status != null && !status.isEmpty()) {

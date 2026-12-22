@@ -43,7 +43,7 @@
             <h2 class="arms-card-title">Connectors &amp; Scopes</h2>
         </div>
         <div class="arms-card-body">
-            <form th:action="@{/connectors/campaign-discover}" method="post">
+            <form th:action="@{/connectors/{id}/discover(id=${connector.id})}" method="post">
                 <input type="hidden" name="campaignId" th:value="${campaignId}"/>
 
                 <div th:if="${#lists.isEmpty(connectors)}" class="alert alert-info">

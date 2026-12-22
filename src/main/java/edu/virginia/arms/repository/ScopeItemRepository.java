@@ -1,5 +1,6 @@
 package edu.virginia.arms.repository;
 
+import org.springframework.data.jpa.repository.Modifying;
 import edu.virginia.arms.entity.ScopeItem;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -15,17 +16,31 @@ import java.util.UUID;
 @Repository
 public interface ScopeItemRepository extends JpaRepository<ScopeItem, UUID> {
 
-    @Query("SELECT si FROM ScopeItem si WHERE si.assignedCertifierId = :certifierId AND si.status = 'pending' AND si.deletedAt IS NULL")
-    Page<ScopeItem> findByCertifierAndPending(@Param("certifierId") String certifierId, Pageable pageable);
+    /** Pending, live items in a live campaign that has an active run. */
+    String PENDING_FOR_CERTIFIER =
+            "FROM ScopeItem si JOIN si.campaign c " +
+            "WHERE si.assignedCertifierId = :certifierId AND si.status = 'pending' AND si.deletedAt IS NULL " +
+            "AND c.active = true AND c.deletedAt IS NULL " +
+            "AND EXISTS (SELECT cr.id FROM CampaignRun cr WHERE cr.campaign.id = c.id " +
+            "AND cr.state = 'active' AND cr.deletedAt IS NULL)";
 
-    @Query("SELECT DISTINCT si FROM ScopeItem si JOIN si.campaign c JOIN c.runs cr " +
-           "WHERE cr.state = 'active' AND si.subjectId = :subjectId AND si.deletedAt IS NULL")
-    List<ScopeItem> findBySubjectIdAndActiveRun(@Param("subjectId") String subjectId);
+    /**
+     * Items a certifier must act on now. Backs both the certifier UI and the Intercept Check,
+     * so the two cannot disagree. Takes the certifier's Source System identifier, not the
+     * ARMS login; see {@code CertifierIdentityService}.
+     */
+    @Query("SELECT si " + PENDING_FOR_CERTIFIER + " ORDER BY si.dueDate ASC")
+    List<ScopeItem> findPendingForCertifier(@Param("certifierId") String certifierId);
 
-    @Query("SELECT DISTINCT si FROM ScopeItem si JOIN si.campaign c JOIN c.runs cr " +
-           "WHERE cr.state = 'active' AND si.deletedAt IS NULL " +
-           "AND (si.assignedCertifierId = :eppn OR si.certifierHint = :eppn) ORDER BY si.dueDate ASC")
-    List<ScopeItem> findPendingForUser(@Param("eppn") String eppn);
+    @Query(value = "SELECT si " + PENDING_FOR_CERTIFIER, countQuery = "SELECT COUNT(si) " + PENDING_FOR_CERTIFIER)
+    Page<ScopeItem> findPendingForCertifier(@Param("certifierId") String certifierId, Pageable pageable);
+
+    @Query("SELECT COUNT(si) FROM ScopeItem si WHERE si.campaign.id = :campaignId AND si.status = 'pending' AND si.deletedAt IS NULL")
+    long countPendingByCampaignId(@Param("campaignId") UUID campaignId);
+
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("UPDATE ScopeItem si SET si.dueDate = :dueDate WHERE si.campaign.id = :campaignId AND si.status = 'pending' AND si.deletedAt IS NULL")
+    int setDueDateForPending(@Param("campaignId") UUID campaignId, @Param("dueDate") java.time.Instant dueDate);
 
     @Query("SELECT DISTINCT si FROM ScopeItem si JOIN si.campaign c JOIN c.runs cr " +
            "WHERE cr.state = 'active' AND si.status = 'pending' AND si.deletedAt IS NULL " +
@@ -60,12 +75,11 @@ public interface ScopeItemRepository extends JpaRepository<ScopeItem, UUID> {
     @Query("SELECT si FROM ScopeItem si WHERE si.campaign.id = :campaignId AND si.status = :status AND si.deletedAt IS NULL")
     List<ScopeItem> findByCampaignIdAndStatus(@Param("campaignId") UUID campaignId, @Param("status") String status);
 
-    Optional<ScopeItem> findBySourceIdAndDeletedAtIsNull(@Param("sourceId") String sourceId);
+    /** ScopeItem ids are unique per Source System (§3.3), so lookups are campaign-scoped. */
+    @Query("SELECT si FROM ScopeItem si WHERE si.campaign.id = :campaignId AND si.sourceId = :sourceId AND si.deletedAt IS NULL")
+    Optional<ScopeItem> findLiveBySourceId(@Param("campaignId") UUID campaignId, @Param("sourceId") String sourceId);
 
-    /**
-     * Find by source id regardless of soft-delete state. Used to resurrect a
-     * previously soft-deleted item during re-sync instead of inserting a duplicate
-     * (which would violate the source_id unique index).
-     */
-    Optional<ScopeItem> findBySourceId(@Param("sourceId") String sourceId);
+    /** Every row ever held for this source id, newest first, including soft-deleted ones. */
+    @Query("SELECT si FROM ScopeItem si WHERE si.campaign.id = :campaignId AND si.sourceId = :sourceId ORDER BY si.updatedAt DESC")
+    List<ScopeItem> findAllBySourceId(@Param("campaignId") UUID campaignId, @Param("sourceId") String sourceId);
 }

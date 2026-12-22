@@ -15,5 +15,7 @@ public interface SarmSourceConnectorRepository extends JpaRepository<SarmSourceC
 
     List<SarmSourceConnector> findByActiveTrueAndDeletedAtIsNull();
 
+    Optional<SarmSourceConnector> findByEventTokenHashAndDeletedAtIsNull(String eventTokenHash);
+
     long countByActiveTrueAndDeletedAtIsNull();
 }

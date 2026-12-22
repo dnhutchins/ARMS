@@ -1,5 +1,6 @@
 package edu.virginia.arms.entity;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import lombok.*;
 import org.hibernate.annotations.JdbcTypeCode;
@@ -62,6 +63,7 @@ public class CertifierSourceConnector extends Connector {
     public String getUserIdAttribute() { return userIdAttribute; }
     public void setUserIdAttribute(String userIdAttribute) { this.userIdAttribute = userIdAttribute; }
 
+    @JsonIgnore
     public Map<String, Object> getCredentialsJson() { return credentialsJson; }
     public void setCredentialsJson(Map<String, Object> credentialsJson) { this.credentialsJson = credentialsJson; }
 

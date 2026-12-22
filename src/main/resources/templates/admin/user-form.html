@@ -55,6 +55,14 @@
                     <div class="text-danger" th:errors="*{email}"></div>
                 </div>
 
+                <div class="mb-3">
+                    <label class="form-label" for="sarmIdentifier">Certifier identifier</label>
+                    <input class="form-control form-input-medium" id="sarmIdentifier" th:field="*{sarmIdentifier}"
+                           placeholder="user:jdoe3" maxlength="255"/>
+                    <small class="text-muted">The ID source systems use for this person as a certifier, exactly as they send it.
+                        Leave blank if it is the same as the username.</small>
+                </div>
+
                 <!-- Password — only shown on create -->
                 <div th:if="${user.id == null}">
                     <div class="mb-4">

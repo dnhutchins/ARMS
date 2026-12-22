@@ -1,5 +1,9 @@
 package edu.virginia.arms.controller.api;
 
+import edu.virginia.arms.repository.RemediationDispatchRepository;
+import edu.virginia.arms.entity.RemediationDispatch;
+import java.util.Map;
+import edu.virginia.arms.service.ConnectorService;
 import edu.virginia.arms.dto.request.CampaignCreateRequest;
 import edu.virginia.arms.dto.request.CampaignRunCreateRequest;
 import edu.virginia.arms.dto.request.CampaignUpdateRequest;
@@ -28,9 +32,12 @@ import java.util.UUID;
 @RequestMapping("/arms/api/v1/campaigns")
 @RequiredArgsConstructor
 @Tag(name = "Campaign API", description = "Campaign management endpoints")
+@PreAuthorize("hasAnyRole('ADMIN', 'CAMPAIGN_MANAGER', 'AUDITOR')")
 public class CampaignController {
 
     private final CampaignService campaignService;
+    private final ConnectorService connectorService;
+    private final RemediationDispatchRepository remediationDispatchRepository;
 
     @Operation(summary = "List all active campaigns")
     @GetMapping
@@ -57,6 +64,20 @@ public class CampaignController {
     @PutMapping("/{id}")
     public Campaign updateCampaign(@PathVariable UUID id, @Valid @RequestBody CampaignUpdateRequest request) {
         return campaignService.updateCampaign(id, request);
+    }
+
+    @Operation(summary = "Read scope from the campaign's SARM source and apply it")
+    @PreAuthorize("hasRole('ADMIN') or hasRole('CAMPAIGN_MANAGER')")
+    @PostMapping("/{id}/sync")
+    public Map<String, Object> syncScope(@PathVariable UUID id) {
+        return Map.of("campaignId", id, "items", connectorService.syncCampaign(id));
+    }
+
+    @Operation(summary = "List decisions sent to the source system and whether each is confirmed")
+    @GetMapping("/{id}/dispatches")
+    public Page<RemediationDispatch> listDispatches(@PathVariable UUID id,
+                                                    @PageableDefault(size = 100) Pageable pageable) {
+        return remediationDispatchRepository.findByCampaignId(id, pageable);
     }
 
     @Operation(summary = "Start a new run for a campaign")
