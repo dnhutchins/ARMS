@@ -1,5 +1,7 @@
 # ARMS — Production profile
 spring:
+  main:
+    banner-mode: "off" # keep the console pure JSON
   datasource:
     url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:arms}
     username: ${DB_USERNAME}

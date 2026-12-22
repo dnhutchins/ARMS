@@ -6,9 +6,9 @@ Branch `poc/sarm-v0.3-roundtrip`. ARMS completes a full attestation cycle agains
 
 | Check | Result |
 |---|---|
-| `mvn test` | 41 tests pass: unit tests plus `SarmRoundTripIntegrationTest` (Testcontainers + WireMock). Needs Docker. |
+| `mvn test` | 46 tests pass: unit tests plus `SarmRoundTripIntegrationTest` (Testcontainers + WireMock). Needs Docker. |
 | `demo/round_trip.py` | Passes against a fresh `demo/docker-compose.yml` stack. 12 of 12 items decided, all confirmed by the source. |
-| Manual check (log in as `dhutchins`, decide at `/attest`, find it in `/admin/audit`) | Not done yet |
+| Decisions appear in `/admin/audit` | Checked by `round_trip.py` for every certifier |
 
 ## Running the demo
 
@@ -46,11 +46,11 @@ The bridge never re-lists a decided item, so the script only passes on a fresh s
 
 1. SAML/OIDC login. Local accounts only.
 2. Email, reminders, and applying a run's default action at close.
-3. Certifier strategies other than the source's hint. The run form offers them, but nothing reads them.
+3. Certifier strategies other than the source's hint. The run form no longer offers them.
 4. Per-source certifier identifiers. One identifier per user for now.
 5. Automatic re-sync on `scope.discovered`.
 6. Message signing.
-7. The email, certifier and auth connector "Test" buttons always succeed.
+7. Authenticated connector tests. The email, certifier and auth connector "Test" buttons check reachability only.
 8. Returning to the IdP after an intercept (see spec finding 1).
 
 ## Open decisions

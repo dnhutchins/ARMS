@@ -32,14 +32,8 @@
             <!-- Run Settings -->
             <h5 class="mt-0 mb-3"><i class="bi bi-gear"></i> Run Settings</h5>
             <div class="arms-dl">
-                <dt>Certifier Strategy</dt>
-                <dd th:text="${run.certifierStrategy}">OWNER</dd>
                 <dt>Intercept Behavior</dt>
                 <dd th:text="${run.interceptBehavior}">ADVISORY</dd>
-                <dt>Remediation Policy</dt>
-                <dd th:text="${run.remediationPolicy}">NONE</dd>
-                <dt>Default Action</dt>
-                <dd th:text="${run.defaultAction}">ABSTAIN</dd>
                 <th:block th:if="${run.startDate != null}">
                     <dt>Start Date</dt>
                     <dd th:text="${#temporals.format(run.startDate, 'MMM dd, yyyy')}">—</dd>
@@ -48,28 +42,6 @@
                     <dt>End Date</dt>
                     <dd th:text="${#temporals.format(run.endDate, 'MMM dd, yyyy')}">—</dd>
                 </th:block>
-                <th:block th:if="${run.emailTemplate != null}">
-                    <dt>Email Template</dt>
-                    <dd th:text="${run.emailTemplate}">—</dd>
-                </th:block>
-            </div>
-
-            <!-- Scope Assignment -->
-            <h5 class="mt-4 mb-3"><i class="bi bi-people"></i> Scope Assignment</h5>
-            <div class="arms-dl">
-                <dt>Auto-assign Certifiers</dt>
-                <dd th:text="${run.autoAssign} ? 'Yes' : 'No'">No</dd>
-                <dt>Include Subordinate Orgs</dt>
-                <dd th:text="${run.includeSubordinateOrgs} ? 'Yes' : 'No'">No</dd>
-            </div>
-
-            <!-- Reminders -->
-            <h5 class="mt-4 mb-3"><i class="bi bi-clock-history"></i> Reminders</h5>
-            <div class="arms-dl">
-                <dt>Reminder Interval</dt>
-                <dd th:text="${run.reminderIntervalDays != null ? run.reminderIntervalDays + ' days' : '—'}">—</dd>
-                <dt>Max Reminders</dt>
-                <dd th:text="${run.maxReminders != null ? run.maxReminders : '—'}">—</dd>
             </div>
 
             <!-- Actions -->

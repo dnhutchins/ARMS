@@ -47,7 +47,11 @@ if [ "$PROFILE" != "dev" ]; then
     [ "${ARMS_ADMIN_PASSWORD:-}" != "admin" ] || refuse ARMS_ADMIN_PASSWORD
 fi
 
-echo "Starting ARMS application with profile: $PROFILE"
+if [ "$PROFILE" = "dev" ]; then
+    echo "Starting ARMS application with profile: $PROFILE"
+else
+    echo "{\"app\":\"arms\",\"level\":\"INFO\",\"message\":\"Starting ARMS application with profile: $PROFILE\"}"
+fi
 exec java \
     -XX:+UseContainerSupport \
     -XX:MaxRAMPercentage=75.0 \

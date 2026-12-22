@@ -63,6 +63,11 @@ public class GlobalExceptionHandler {
         return error(HttpStatus.BAD_GATEWAY, "SourceSystemUnavailable", ex);
     }
 
+    @ExceptionHandler(ConnectorTestException.class)
+    public ResponseEntity<ErrorResponse> handleConnectorTest(ConnectorTestException ex) {
+        return error(HttpStatus.BAD_GATEWAY, "ConnectorUnreachable", ex);
+    }
+
     // Without this, a failed @PreAuthorize check would fall through to the 500 handler.
     @ExceptionHandler(AccessDeniedException.class)
     public ResponseEntity<ErrorResponse> handleAccessDenied(AccessDeniedException ex) {

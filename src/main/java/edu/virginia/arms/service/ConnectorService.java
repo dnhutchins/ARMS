@@ -2,6 +2,7 @@ package edu.virginia.arms.service;
 
 import org.springframework.beans.factory.annotation.Value;
 import edu.virginia.arms.security.SecretTokens;
+import edu.virginia.arms.exception.ConnectorTestException;
 import edu.virginia.arms.exception.SarmProtocolException;
 import edu.virginia.arms.exception.DecisionNotificationException;
 import edu.virginia.arms.entity.Campaign;
@@ -1112,23 +1113,11 @@ public class ConnectorService {
         return emailConnectorRepository.findByActiveTrueAndDeletedAtIsNull();
     }
 
-    @Transactional
+    @Transactional(noRollbackFor = ConnectorTestException.class)
     public EmailConnector testEmailConnector(UUID id) {
         EmailConnector connector = getEmailConnector(id);
-        try {
-            log.info("Testing email connector {} at {}:{}", connector.getName(), connector.getSmtpHost(), connector.getSmtpPort());
-            connector.setLastSyncStatus("connected");
-            connector.setLastSyncAt(Instant.now());
-            connector = emailConnectorRepository.save(connector);
-            log.info("Email connector {} test successful", connector.getName());
-            return connector;
-        } catch (Exception e) {
-            log.error("Email connector {} test failed: {}", connector.getName(), e.getMessage());
-            connector.setLastSyncStatus("error: " + e.getMessage());
-            connector.setLastSyncAt(Instant.now());
-            connector = emailConnectorRepository.save(connector);
-            throw new RuntimeException("Email connector test failed: " + e.getMessage());
-        }
+        recordTest(connector, () -> ConnectivityProbe.smtp(connector.getSmtpHost(), connector.getSmtpPort()));
+        return emailConnectorRepository.save(connector);
     }
 
     // ==================== Certifier Source Connector CRUD ====================
@@ -1193,23 +1182,11 @@ public class ConnectorService {
         return certifierSourceRepository.findByActiveTrueAndDeletedAtIsNull();
     }
 
-    @Transactional
+    @Transactional(noRollbackFor = ConnectorTestException.class)
     public CertifierSourceConnector testCertifierSourceConnector(UUID id) {
         CertifierSourceConnector connector = getCertifierSourceConnector(id);
-        try {
-            log.info("Testing certifier source connector {} at {}", connector.getName(), connector.getConnectionUrl());
-            connector.setLastSyncStatus("connected");
-            connector.setLastSyncAt(Instant.now());
-            connector = certifierSourceRepository.save(connector);
-            log.info("Certifier source connector {} test successful", connector.getName());
-            return connector;
-        } catch (Exception e) {
-            log.error("Certifier source connector {} test failed: {}", connector.getName(), e.getMessage());
-            connector.setLastSyncStatus("error: " + e.getMessage());
-            connector.setLastSyncAt(Instant.now());
-            connector = certifierSourceRepository.save(connector);
-            throw new RuntimeException("Certifier source connector test failed: " + e.getMessage());
-        }
+        recordTest(connector, () -> ConnectivityProbe.endpoint(connector.getConnectionUrl()));
+        return certifierSourceRepository.save(connector);
     }
 
     // ==================== Auth Source Connector CRUD ====================
@@ -1280,25 +1257,41 @@ public class ConnectorService {
         return authSourceRepository.findByActiveTrueAndDeletedAtIsNull();
     }
 
-    @Transactional
+    @Transactional(noRollbackFor = ConnectorTestException.class)
     public AuthSourceConnector testAuthSourceConnector(UUID id) {
         AuthSourceConnector connector = getAuthSourceConnector(id);
+        recordTest(connector, () -> {
+            String url = hasText(connector.getMetadataUrl()) ? connector.getMetadataUrl() : connector.getDiscoveryUrl();
+            if (!hasText(url)) {
+                throw new ConnectorTestException(
+                        "Nothing to test: this connector has no metadata URL or discovery URL.");
+            }
+            ConnectivityProbe.httpGet(url);
+        });
+        return authSourceRepository.save(connector);
+    }
+
+    /**
+     * Run a reachability check and record its outcome on the connector. A failure is saved
+     * too (callers use noRollbackFor) and then rethrown. "reachable" is deliberate: the
+     * check does not log in, so it does not vouch for the credentials.
+     */
+    private void recordTest(Connector connector, Runnable check) {
+        connector.setLastSyncAt(Instant.now());
         try {
-            String targetUrl = connector.getMetadataUrl() != null ? connector.getMetadataUrl()
-                    : (connector.getDiscoveryUrl() != null ? connector.getDiscoveryUrl() : "unknown");
-            log.info("Testing auth source connector {} at {}", connector.getName(), targetUrl);
-            connector.setLastSyncStatus("connected");
-            connector.setLastSyncAt(Instant.now());
-            connector = authSourceRepository.save(connector);
-            log.info("Auth source connector {} test successful", connector.getName());
-            return connector;
-        } catch (Exception e) {
-            log.error("Auth source connector {} test failed: {}", connector.getName(), e.getMessage());
-            connector.setLastSyncStatus("error: " + e.getMessage());
-            connector.setLastSyncAt(Instant.now());
-            connector = authSourceRepository.save(connector);
-            throw new RuntimeException("Auth source connector test failed: " + e.getMessage());
+            check.run();
+            connector.setLastSyncStatus("reachable");
+        } catch (ConnectorTestException e) {
+            String status = "test_failed: " + e.getMessage();
+            connector.setLastSyncStatus(status.length() > 255 ? status.substring(0, 255) : status);
+            connectorRepository.save(connector);
+            log.warn("Connector {} failed its test: {}", connector.getName(), e.getMessage());
+            throw e;
         }
+    }
+
+    private static boolean hasText(String value) {
+        return value != null && !value.isBlank();
     }
 
     // ==================== Unified List ====================

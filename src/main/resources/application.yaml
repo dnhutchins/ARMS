@@ -38,6 +38,15 @@ management:
   endpoint:
     health:
       show-details: when_authorized
+      # /actuator/health/liveness: the process is up (restart it if not).
+      # /actuator/health/readiness: it can also reach its database (send it traffic).
+      probes:
+        enabled: true
+      group:
+        liveness:
+          include: livenessState
+        readiness:
+          include: readinessState,db
 
 # ARMS-specific
 arms:
