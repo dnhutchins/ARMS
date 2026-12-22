@@ -250,18 +250,24 @@ Testcontainers must be 1.21.x or newer: Docker 29 rejects the API version older 
 The Swarm compose includes **Redis** as a caching layer for the Intercept Check API.
 
 ```bash
-# The correct way to build and redeploy to Swarm:
+# Build and redeploy, keeping the database and cache:
 ./redeploy_with_grace.sh
-# This: builds image → removes stack → waits for cleanup → removes volumes → deploys fresh
+# This: creates missing secrets → builds image → removes stack → waits for its containers → deploys
+
+# Start over with an empty database (asks for confirmation; DELETES all evidence):
+./redeploy_with_grace.sh --reset
 
 # Manual equivalent (if script is unavailable):
+./init_secrets.sh
 docker build -t arms:latest .
 docker stack rm arms
 sleep 25
-docker volume rm arms_postgres_data arms_redis_data
-sleep 10
 docker stack deploy -c docker-compose-swarm.yml arms
 ```
+
+**Never delete `arms_postgres_data` as part of a routine deploy.** It holds the attestation evidence. Only `--reset` does that, and only when asked.
+
+**Secrets** live in `./secrets/*.txt`, are not in git, and are created by `./init_secrets.sh` (random values; existing files are never changed). See `secrets/README.md`. In any profile but `dev`, `startup.sh` refuses to start on the old committed defaults. The `admin` account's first password is the `admin_password` secret, not `admin`.
 
 ### Docker Compose (local dev only)
 
@@ -275,9 +281,9 @@ docker-compose up -d
 
 ## Current Status & Deployment Readiness
 
-> Last updated: 2026-12-21. This section documents the current state so future sessions don't need to re-explore.
+> Last updated: 2026-12-22. This section documents the current state so future sessions don't need to re-explore.
 
-> **Branch `poc/sarm-v0.3-roundtrip`** compiles, passes `mvn test` (41 tests, including the Testcontainers integration test), and passes the demo round trip against the SARM bridge. See [`docs/sarm-roundtrip.md`](docs/sarm-roundtrip.md) for behavior, open decisions and what was left out.
+> `main` compiles, passes `mvn test` (46 tests, including the Testcontainers integration test), and passes the demo round trip against the SARM bridge; CI checks both. See [`docs/sarm-roundtrip.md`](docs/sarm-roundtrip.md) for behavior, open decisions and what was left out, and [`docs/sarm-upstream-issues.md`](docs/sarm-upstream-issues.md) for issues to file against the SARM repository.
 
 ### Implementation Summary
 
@@ -289,12 +295,15 @@ docker-compose up -d
 | **Dockerfile** | Production-ready | Multi-stage build, JRE runtime, non-root user, HEALTHCHECK, `*.jar` glob |
 | **docker-compose.yml** | Local dev ready | PostgreSQL + app, healthcheck, depends_on |
 | **docker-compose-swarm.yml** | Ready | Secrets, configs, rolling updates, Redis cache, DB_PORT/DB_NAME |
-| **startup.sh** | Ready | Bridges Swarm file-secrets to env vars, includes JVM container flags |
-| **redeploy_with_grace.sh** | **REQUIRED** | Use for ALL Swarm deploys — handles stack removal + volume cleanup |
+| **startup.sh** | Ready | Bridges Swarm file-secrets to env vars, includes JVM container flags; refuses the old committed default secrets outside `dev` |
+| **init_secrets.sh** | Ready | Creates missing `secrets/*.txt` with random values; never overwrites |
+| **redeploy_with_grace.sh** | **REQUIRED** | Use for ALL Swarm deploys — removes the stack, waits, redeploys; keeps data unless `--reset`. Verified on a single-node swarm 2026-12-21 (prod profile, data kept across a redeploy). |
 | **Flyway migrations** | migrations through V14 | `V1__Create_base_tables.sql` (consolidated) plus incremental V6–V12; V10 adds `arms_sarm_events` for the §7 event webhook; V12 adds `reported_last_sync` to `arms_scope_items`; V13 closes the SARM round-trip (certifier identifiers, per-campaign item ids, event tokens); V14 backfills V13's columns for older rows. Never edit an applied migration: add a new one. |
 | **Entity mappings** | Fixed | Decision, CommunicationLog, RemediationDispatch, Connector, User extend BaseEntity. AuditLog standalone. |
-| **Tests** | 41 passing | `SarmClientTest`, `DecisionServiceTest`, `InterceptServiceTest`, `SarmEventServiceTest`, `SarmEventControllerTest` (unit); `SarmRoundTripIntegrationTest` (Testcontainers + WireMock; needs Docker). Tests log to the console only (`src/test/resources/logback-test.xml`). |
-| **Logging** | Plain-text | Should be JSON per CLAUDE.md spec |
+| **Tests** | 46 passing | `SarmClientTest`, `DecisionServiceTest`, `InterceptServiceTest`, `SarmEventServiceTest`, `SarmEventControllerTest`, `ConnectivityProbeTest` (unit); `SarmRoundTripIntegrationTest` (Testcontainers + WireMock; needs Docker). Tests log to the console only (`src/test/resources/logback-test.xml`). |
+| **Logging** | JSON outside `dev` | Console is one JSON object per line (logstash-logback-encoder) in every profile but `dev`, which stays readable text. File appenders are unchanged. |
+| **Health checks** | Liveness + readiness | `/actuator/health/liveness` (the Docker HEALTHCHECK) and `/actuator/health/readiness` (includes the database). Both public. |
+| **CI** | GitHub Actions | `.github/workflows/ci.yml`: `mvn test`, and the demo round trip against the SARM bridge at a pinned commit. |
 | **Caching** | Redis-backed | `CacheService` with TTL-based caching for Intercept Check API. Disabled in dev profile. |
 
 ### Blockers — RESOLVED
@@ -347,11 +356,16 @@ ARMS is the **Attestation Engine**. It calls the Source System's `/capabilities`
 - `UserService` is a `@Configuration` class that mixes security beans with CRUD.
 - `ConnectorService` is over 1,300 lines and covers four connector types.
 - Two connector APIs exist: `/arms/api/v1/connectors` (JWT) and `/api/v1/connectors` (web session).
-- `secrets/*.txt` holds weak defaults and is committed.
+- The old default secrets are still in git history. Anything deployed with them must be rotated.
+- `configs/application-prod.yaml` (mounted by Swarm) and `src/main/resources/application-prod.yaml` have drifted (`ddl-auto`, Flyway `out-of-order`). Both are loaded; the mounted one wins.
 
 ### What's NOT Done Yet
 
-See "Left out of the POC" in [`docs/sarm-roundtrip.md`](docs/sarm-roundtrip.md). Also: JSON logging, CI, registry push, and separate readiness and liveness checks.
+See "Left out of the POC" in [`docs/sarm-roundtrip.md`](docs/sarm-roundtrip.md). Also: registry push.
+
+Run settings that nothing reads yet (certifier strategy, remediation policy, default action, email template, auto-assign, subordinate orgs, reminders) are no longer shown on the run form or run pages. Their columns remain. Put a field back on the form only together with the code that acts on it.
+
+The email, certifier-source and auth-source connector "Test" buttons check reachability only (`ConnectivityProbe`): SMTP greeting, TCP connect, or a 2xx from the metadata/discovery URL. They record `reachable`, not `connected`, because they do not log in.
 
 ### How to Build (docker build only)
 
@@ -365,9 +379,7 @@ docker-compose up -d
 # Swarm deploy (requires `docker swarm init` first)
 # ALWAYS use the redeploy script — never raw docker stack deploy after docker build:
 ./redeploy_with_grace.sh
-# Manual equivalent:
-# docker stack rm arms && sleep 25 && docker volume rm arms_postgres_data arms_redis_data && sleep 10
-# docker stack deploy -c docker-compose-swarm.yml arms
+# Add --reset only to start over with an empty database.
 # Swarm stack includes: Redis (cache), PostgreSQL, ARMS app (1 replica, 512MB limit)
 ```
 

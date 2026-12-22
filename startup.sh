@@ -26,11 +26,34 @@ if [ -d /run/secrets ]; then
     load_secret jwt_secret       ARMS_JWT_SECRET
     load_secret cors_origins     ARMS_CORS_ORIGINS
     load_secret intercept_token  ARMS_INTERCEPT_TOKEN
+    load_secret admin_password   ARMS_ADMIN_PASSWORD
 fi
 
-echo "Starting ARMS application with profile: ${SPRING_PROFILES_ACTIVE:-prod}"
+PROFILE="${SPRING_PROFILES_ACTIVE:-prod}"
+
+# These values were committed to the repository for years: anyone can know them.
+# Refuse to run a real deployment on one. ./init_secrets.sh creates random ones.
+if [ "$PROFILE" != "dev" ]; then
+    refuse() {
+        echo "Refusing to start: $1 is a publicly known default. Replace it (see secrets/README.md)." >&2
+        exit 1
+    }
+    case "${ARMS_JWT_SECRET:-}" in
+        jwt-secret-change-me-in-production|change-me-in-production-use-a-long-random-string|dev-jwt-secret-change-me-in-production-use-longer)
+            refuse ARMS_JWT_SECRET ;;
+    esac
+    [ "${ARMS_INTERCEPT_TOKEN:-}" != "dev-intercept-token-change-me" ] || refuse ARMS_INTERCEPT_TOKEN
+    [ "${DB_PASSWORD:-}" != "arms_dev_2026" ] || refuse DB_PASSWORD
+    [ "${ARMS_ADMIN_PASSWORD:-}" != "admin" ] || refuse ARMS_ADMIN_PASSWORD
+fi
+
+if [ "$PROFILE" = "dev" ]; then
+    echo "Starting ARMS application with profile: $PROFILE"
+else
+    echo "{\"app\":\"arms\",\"level\":\"INFO\",\"message\":\"Starting ARMS application with profile: $PROFILE\"}"
+fi
 exec java \
     -XX:+UseContainerSupport \
     -XX:MaxRAMPercentage=75.0 \
     -jar /app/app.jar \
-    --spring.profiles.active="${SPRING_PROFILES_ACTIVE:-prod}"
+    --spring.profiles.active="$PROFILE"

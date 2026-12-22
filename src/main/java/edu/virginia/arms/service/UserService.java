@@ -121,11 +121,11 @@ public class UserService {
     }
 
     /**
-     * Seeds a default admin user on first prod startup if the users table is empty.
-     * Username: admin, Password: admin (BCrypt-hashed).
+     * Seeds the {@code admin} user on first startup, when the users table is empty.
      * <p>
-     * This runs once per database — subsequent startups skip seeding if users already exist.
-     * After first login, the admin should change the password via the admin UI.
+     * The password is {@code arms.admin.password} ({@code ARMS_ADMIN_PASSWORD}). Without one,
+     * the dev profile uses "admin"; any other profile generates a random password and logs
+     * it once, so a deployment never starts with a known login.
      */
     @Bean
     public CommandLineRunner seedAdminUser() {
@@ -138,7 +138,7 @@ public class UserService {
 
             User admin = User.builder()
                     .username("admin")
-                    .encodedPassword(passwordEncoder().encode("admin"))
+                    .encodedPassword(passwordEncoder().encode(initialAdminPassword()))
                     .email("admin@localhost")
                     .displayName("System Administrator")
                     .enabled(true)
@@ -146,8 +146,26 @@ public class UserService {
                     .build();
 
             userRepository.save(admin);
-            log.info("Seeded default admin user (username=admin, password=admin) — please change the password after first login");
         };
+    }
+
+    private String initialAdminPassword() {
+        org.springframework.core.env.Environment env = applicationContext.getEnvironment();
+        String configured = env.getProperty("arms.admin.password", "");
+        if (!configured.isBlank()) {
+            log.info("Seeded the admin user with the configured password (arms.admin.password)");
+            return configured;
+        }
+        if (env.acceptsProfiles(org.springframework.core.env.Profiles.of("dev"))) {
+            log.info("Seeded the admin user (username=admin, password=admin): dev profile only");
+            return "admin";
+        }
+        byte[] bytes = new byte[18];
+        new java.security.SecureRandom().nextBytes(bytes);
+        String generated = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+        log.warn("No arms.admin.password is set. Seeded the admin user with a generated password, "
+                + "shown only this once: {}", generated);
+        return generated;
     }
 
     // ── CRUD operations for user management ──────────────────────────────────────

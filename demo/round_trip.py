@@ -208,6 +208,13 @@ def main():
     check("source confirmed every decision (§5.4)",
           len(statuses) == outstanding and set(statuses) == {"confirmed"},
           {s: statuses.count(s) for s in set(statuses)})
+
+    # 8. Evidence: an auditor finds each certifier's decisions in the audit log
+    for login in CERTIFIERS:
+        status, page = admin.get(f"/admin/audit?actorId={login}&size=200")
+        rows = page.count(f"<td>{login}</td>")
+        check(f"audit log shows {login}'s decisions", status == 200 and rows > 0 and "ScopeItem:" in page,
+              f"{rows} entries")
     print("\nRound-trip complete.")
 
 

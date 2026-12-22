@@ -1,14 +1,14 @@
 # SARM v0.3 round-trip
 
-Branch `poc/sarm-v0.3-roundtrip`. ARMS completes a full attestation cycle against the bridge in `UVA-IAM/SARM`: capability exchange, scope discovery, run, intercept, certifier decision, decision notification, and asynchronous completion.
+ARMS completes a full attestation cycle against the bridge in `UVA-IAM/SARM`: capability exchange, scope discovery, run, intercept, certifier decision, decision notification, and asynchronous completion.
 
-## Status (2026-12-21)
+## Status (2026-12-22)
 
 | Check | Result |
 |---|---|
-| `mvn test` | 41 tests pass: unit tests plus `SarmRoundTripIntegrationTest` (Testcontainers + WireMock). Needs Docker. |
+| `mvn test` | 46 tests pass: unit tests plus `SarmRoundTripIntegrationTest` (Testcontainers + WireMock). Needs Docker. |
 | `demo/round_trip.py` | Passes against a fresh `demo/docker-compose.yml` stack. 12 of 12 items decided, all confirmed by the source. |
-| Manual check (log in as `dhutchins`, decide at `/attest`, find it in `/admin/audit`) | Not done yet |
+| Decisions appear in `/admin/audit` | Checked by `round_trip.py` for every certifier |
 
 ## Running the demo
 
@@ -46,35 +46,21 @@ The bridge never re-lists a decided item, so the script only passes on a fresh s
 
 1. SAML/OIDC login. Local accounts only.
 2. Email, reminders, and applying a run's default action at close.
-3. Certifier strategies other than the source's hint. The run form offers them, but nothing reads them.
+3. Certifier strategies other than the source's hint. The run form no longer offers them.
 4. Per-source certifier identifiers. One identifier per user for now.
 5. Automatic re-sync on `scope.discovered`.
 6. Message signing.
-7. The email, certifier and auth connector "Test" buttons always succeed.
+7. Authenticated connector tests. The email, certifier and auth connector "Test" buttons check reachability only.
 8. Returning to the IdP after an intercept (see spec finding 1).
 
 ## Open decisions
 
-- **`redeploy_with_grace.sh` deletes the database volume on every deploy**, although its comment says the data is kept. For a system that holds attestation evidence, that should be opt-in.
-- **`secrets/*.txt` is committed to a public repository**, including a guessable `intercept_token`. Rotate anything used outside a laptop, and stop committing these files.
+- **Rotate the old secrets.** `secrets/*.txt` is no longer in git and deployments generate their own, but the old values are still in the repository's history. Rotate anything that was deployed with them.
 - Connector names stay taken after deletion (the unique index covers soft-deleted rows).
 
 ## Findings for the SARM repository
 
-Spec:
+Twelve findings (five bridge bugs, two schema gaps, five spec questions) are written up as ready-to-file issues in [`sarm-upstream-issues.md`](sarm-upstream-issues.md), each with evidence. The two that shape ARMS today:
 
-1. §6 has no way back. The AE gets no return URL, so Appendix B step 4 ("AE redirects back to IdP") cannot be implemented as written.
-2. §7 does not say where in `data` a completion carries its Decision id. ARMS reads `data.decisionId`, then `data.scopeItemId`.
-3. §4.7 leaves the shape of `returnChannel` open, so two implementations cannot interoperate on it. ARMS sends `{type, url, authorization: {scheme, token}}`.
-4. A retry must reuse the Decision id, but §5.4(a) allows 409 when the body differs, and `decidedAt` naturally differs on a retry. The spec should say which fields count.
-5. The two repositories hold different texts, both labelled v0.3. The ARMS copy has newer §5.3 and §5.4 rules.
-6. `error.schema.json` does not list `noSuchScopeItem`, which §4.5 requires.
-7. §3.1 requires `meta` on every resource; `decision.schema.json` makes it optional.
-
-Bridge:
-
-1. It answers 202 but has no code to send the completion event. `demo/completion_relay.py` stands in.
-2. `meta` is snake_case (`resource_type`), so it emits non-conformant items and **rejects a conformant Decision with 400**.
-3. Errors are nested under `detail`, so they are not SARM Error bodies (§10).
-4. `meta.location` drops the port and the `/sarm/v1` path.
-5. It serves scope and accepts decisions without authentication (§11.1).
+- The bridge rejects a conformant Decision that carries `meta`, so ARMS omits `meta` from Decisions.
+- The bridge answers 202 but never sends the completion event, so `demo/completion_relay.py` stands in.
