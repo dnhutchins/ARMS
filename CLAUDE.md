@@ -281,9 +281,9 @@ docker-compose up -d
 
 ## Current Status & Deployment Readiness
 
-> Last updated: 2026-12-21. This section documents the current state so future sessions don't need to re-explore.
+> Last updated: 2026-12-22. This section documents the current state so future sessions don't need to re-explore.
 
-> **Branch `poc/sarm-v0.3-roundtrip`** compiles, passes `mvn test` (46 tests, including the Testcontainers integration test), and passes the demo round trip against the SARM bridge. See [`docs/sarm-roundtrip.md`](docs/sarm-roundtrip.md) for behavior, open decisions and what was left out.
+> `main` compiles, passes `mvn test` (46 tests, including the Testcontainers integration test), and passes the demo round trip against the SARM bridge; CI checks both. See [`docs/sarm-roundtrip.md`](docs/sarm-roundtrip.md) for behavior, open decisions and what was left out, and [`docs/sarm-upstream-issues.md`](docs/sarm-upstream-issues.md) for issues to file against the SARM repository.
 
 ### Implementation Summary
 
