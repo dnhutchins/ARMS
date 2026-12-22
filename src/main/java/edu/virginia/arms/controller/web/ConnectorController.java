@@ -445,7 +445,7 @@ public class ConnectorController {
                                  RedirectAttributes redirectAttributes) {
         try {
             // Fetch items from the source system
-            List<SarmScopeItem> sarmItems = connectorService.fetchScopeItemsForCampaign(campaignId);
+            List<SarmScopeItem> sarmItems = connectorService.fetchScopeItemsForCampaign(campaignId).items();
             // Confirm and persist them at the campaign level
             int count = connectorService.confirmScopeItems(campaignId, sarmItems);
             redirectAttributes.addFlashAttribute("message",

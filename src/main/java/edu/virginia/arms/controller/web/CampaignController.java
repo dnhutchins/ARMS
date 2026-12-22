@@ -26,6 +26,7 @@ import edu.virginia.arms.repository.CampaignRunRepository;
 import edu.virginia.arms.repository.DecisionRepository;
 import edu.virginia.arms.repository.ScopeItemRepository;
 import edu.virginia.arms.service.CampaignService;
+import edu.virginia.arms.service.SarmClient;
 import edu.virginia.arms.service.ConnectorService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -496,10 +497,11 @@ public class CampaignController {
                                  RedirectAttributes redirectAttributes,
                                  HttpSession session) {
         try {
-            List<SarmScopeItem> sourceItems = campaignService.fetchScopeItemsForCampaign(id);
+            SarmClient.ScopeSnapshot scope = campaignService.fetchScopeItemsForCampaign(id);
+            List<SarmScopeItem> sourceItems = scope.items();
 
             // Compute the delta between local DB and source
-            ScopeItemDelta delta = connectorService.computeScopeItemDelta(id, sourceItems);
+            ScopeItemDelta delta = connectorService.computeScopeItemDelta(id, scope);
 
             // Store both the source items and the delta in session
             session.setAttribute("sourceScopeItems:" + id, sourceItems);
@@ -511,7 +513,9 @@ public class CampaignController {
                     + delta.getRemovedItems().size() + " removed, "
                     + delta.getChangedItems().size() + " changed"
                     + (delta.getRetainedItems().isEmpty() ? "."
-                        : ", " + delta.getRetainedItems().size() + " retained (no longer at source, kept for decision record)."));
+                        : ", " + delta.getRetainedItems().size() + " retained (no longer at source, kept for decision record).")
+                    + (scope.malformedIds().isEmpty() ? ""
+                        : " " + scope.malformedIds().size() + " listed by the source were malformed and are left as they are."));
             return "redirect:/campaigns/" + id + "/manage-items";
         } catch (Exception e) {
             redirectAttributes.addFlashAttribute("error", "Read from source failed: " + e.getMessage());

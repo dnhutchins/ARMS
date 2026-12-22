@@ -24,9 +24,12 @@ import org.springframework.web.util.UriComponentsBuilder;
 import java.io.IOException;
 import java.net.URI;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * HTTP client for the Source System side of SARM: capability exchange (§4.7), scope
@@ -88,35 +91,69 @@ public class SarmClient {
     // ==================== Scope Discovery (§4) ====================
 
     /**
+     * The complete scope a source lists.
+     *
+     * @param items        the well-formed items, by id, in the order received
+     * @param malformedIds ids the source listed whose item could not be used. They are still
+     *                     in scope: a sync must neither update nor remove them.
+     */
+    public record ScopeSnapshot(List<SarmScopeItem> items, Set<String> malformedIds) {
+        public ScopeSnapshot {
+            items = List.copyOf(items);
+            malformedIds = Set.copyOf(malformedIds);
+        }
+    }
+
+    /**
      * Fetch the complete scope. The result drives removal of items the source no longer
      * lists, so a partial or unrecognizable answer throws instead of returning a short list.
+     * An item that is malformed but has an id is reported in {@link ScopeSnapshot#malformedIds}
+     * so that it is kept, not removed; one without an id throws, since it cannot be matched.
      */
-    public List<SarmScopeItem> fetchScopeItems(String baseUrl, String bearerToken) {
+    public ScopeSnapshot fetchScope(String baseUrl, String bearerToken) {
         Map<String, SarmScopeItem> items = new LinkedHashMap<>();
+        Set<String> malformed = new LinkedHashSet<>();
         int received = 0;
+        long total;
 
         while (true) {
             SarmScopeItemListResponse page = fetchScopeItemPage(baseUrl, received + 1, PAGE_SIZE, bearerToken);
+            total = page.getTotalResults();
             List<SarmScopeItem> resources = page.getResources() != null ? page.getResources() : List.of();
             received += resources.size();
             for (SarmScopeItem item : resources) {
+                if (item == null || !hasText(item.getId())) {
+                    throw new SarmProtocolException("Source system listed a ScopeItem without an id (§3.1); "
+                            + "refusing the scope, since the item cannot be matched.");
+                }
+                if (items.containsKey(item.getId()) || malformed.contains(item.getId())) {
+                    throw new SarmProtocolException("Source system listed ScopeItem " + item.getId()
+                            + " more than once; its pages overlap, so the scope cannot be trusted.");
+                }
                 if (isWellFormed(item)) {
                     items.put(item.getId(), item);
+                } else {
+                    malformed.add(item.getId());
                 }
             }
 
             // A source may cap pages below the requested count, so advance by what arrived
             // and stop on totalResults, not on a short page.
-            if (received >= page.getTotalResults()) {
+            if (received >= total) {
                 break;
             }
             if (resources.isEmpty()) {
-                throw new SarmProtocolException("Source system reported " + page.getTotalResults()
+                throw new SarmProtocolException("Source system reported " + total
                         + " scope items but returned only " + received + "; refusing a partial scope.");
             }
         }
-        log.info("SARM scope discovery from {}: {} received, {} usable", baseUrl, received, items.size());
-        return List.copyOf(items.values());
+        if (received != total) {
+            throw new SarmProtocolException("Source system reported " + total
+                    + " scope items but returned " + received + "; refusing an inconsistent scope.");
+        }
+        log.info("SARM scope discovery from {}: {} listed, {} usable, {} malformed",
+                baseUrl, received, items.size(), malformed.size());
+        return new ScopeSnapshot(new ArrayList<>(items.values()), malformed);
     }
 
     public SarmScopeItemListResponse fetchScopeItemPage(String baseUrl, int startIndex, int count,
@@ -142,7 +179,7 @@ public class SarmClient {
                 && item.getDecisionOptions() != null && !item.getDecisionOptions().isEmpty()
                 && item.getDecisionOptions().stream().allMatch(o -> hasText(o.getValue()));
         if (!ok) {
-            log.warn("Skipping malformed ScopeItem id={}: a required field is missing (§3.3)", item.getId());
+            log.warn("Malformed ScopeItem id={}: a required field is missing (§3.3); keeping the local copy as is", item.getId());
         }
         return ok;
     }

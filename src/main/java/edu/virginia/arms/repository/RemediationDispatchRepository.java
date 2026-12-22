@@ -30,6 +30,15 @@ public interface RemediationDispatchRepository extends JpaRepository<Remediation
             + "AND rd.status = 'dispatched' ORDER BY rd.dispatchedAt DESC")
     List<RemediationDispatch> findOpenByScopeItem(@Param("connectorId") UUID connectorId, @Param("scopeItemId") String scopeItemId);
 
+    /**
+     * Dispatches written before V13 with no Decision id to match on. A completion that names
+     * a Decision id may fall back to these, and only these, by ScopeItem id.
+     */
+    @Query("SELECT rd FROM RemediationDispatch rd WHERE rd.connectorId = :connectorId AND rd.sourceScopeItemId = :scopeItemId "
+            + "AND rd.wireDecisionId IS NULL AND rd.status = 'dispatched' ORDER BY rd.dispatchedAt DESC")
+    List<RemediationDispatch> findOpenLegacyByScopeItem(@Param("connectorId") UUID connectorId,
+                                                        @Param("scopeItemId") String scopeItemId);
+
     @Query("SELECT rd FROM RemediationDispatch rd WHERE rd.status = 'pending' OR rd.status = 'dispatched' ORDER BY rd.dispatchedAt ASC")
     Page<RemediationDispatch> findPendingOrDispatched(Pageable pageable);
 }

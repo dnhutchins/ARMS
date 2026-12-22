@@ -256,7 +256,7 @@ public class CampaignService {
     /**
      * Fetch scope items from the campaign's connected SARM source for review.
      */
-    public List<SarmScopeItem> fetchScopeItemsForCampaign(UUID campaignId) {
+    public SarmClient.ScopeSnapshot fetchScopeItemsForCampaign(UUID campaignId) {
         Campaign campaign = getCampaign(campaignId);
         if (campaign.getSarmSourceConnector() == null) {
             throw new IllegalStateException("No SARM source connector configured for this campaign. Edit the campaign to configure one first.");

@@ -59,12 +59,23 @@ public class SarmEventController {
         if (event.getId() == null || event.getId().isBlank()) {
             return scimError(HttpStatus.BAD_REQUEST, "invalidValue", "Event envelope requires an 'id'");
         }
+        // Refuse what cannot be stored, so the sender gets a 400 and does not redeliver it forever.
+        String tooLong = tooLong(event);
+        if (tooLong != null) {
+            return scimError(HttpStatus.BAD_REQUEST, "invalidValue", tooLong);
+        }
 
         SarmEventService.Result result;
         try {
             result = eventService.receive(event, peer);
         } catch (DataIntegrityViolationException e) {
-            // Lost a race with a concurrent delivery of the same event id (§7.3).
+            // A concurrent delivery of the same event id (§7.3) won the race: a duplicate.
+            // Anything else rolled the event back, so ask the sender to redeliver it.
+            if (!eventService.isRecorded(event, peer)) {
+                log.error("SARM event {} from {} could not be recorded", event.getId(), peer.connectorName(), e);
+                return scimError(HttpStatus.INTERNAL_SERVER_ERROR, null,
+                        "The event could not be recorded; deliver it again later.");
+            }
             result = SarmEventService.Result.DUPLICATE;
         }
 
@@ -77,11 +88,28 @@ public class SarmEventController {
         return ResponseEntity.ok(body);
     }
 
+    /** The first envelope field longer than its column in arms_sarm_events, or null. */
+    private static String tooLong(SarmEvent event) {
+        Object[][] fields = {
+                {"id", event.getId(), 255}, {"type", event.getType(), 255},
+                {"source", event.getSource(), 500}, {"occurredAt", event.getOccurredAt(), 40}};
+        for (Object[] f : fields) {
+            String value = (String) f[1];
+            int max = (int) f[2];
+            if (value != null && value.length() > max) {
+                return "Event '" + f[0] + "' is longer than " + max + " characters";
+            }
+        }
+        return null;
+    }
+
     private ResponseEntity<Map<String, Object>> scimError(HttpStatus status, String scimType, String detail) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("schemas", List.of(ERROR_SCHEMA));
         body.put("status", String.valueOf(status.value()));
-        body.put("scimType", scimType);
+        if (scimType != null) {
+            body.put("scimType", scimType);
+        }
         body.put("detail", detail);
         return ResponseEntity.status(status).body(body);
     }

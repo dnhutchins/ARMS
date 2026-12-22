@@ -375,16 +375,16 @@ public class ConnectorService {
             throw new IllegalStateException("Campaign has no SARM source connector configured");
         }
 
-        List<SarmScopeItem> sourceItems;
+        SarmClient.ScopeSnapshot scope;
         try {
-            sourceItems = sarmClient.fetchScopeItems(connector.getBaseUrl(), connector.getBearerToken());
+            scope = sarmClient.fetchScope(connector.getBaseUrl(), connector.getBearerToken());
         } catch (SarmProtocolException e) {
             recordSyncFailure(connector, "retrieve_failed", e);
             throw e;
         }
 
-        applyScopeItemDelta(campaignId, computeScopeItemDelta(campaignId, sourceItems));
-        int count = confirmScopeItems(campaignId, sourceItems);
+        applyScopeItemDelta(campaignId, computeScopeItemDelta(campaignId, scope));
+        int count = confirmScopeItems(campaignId, scope.items());
         connector.setLastSyncStatus("retrieved: " + count + " items");
         connector.setLastSyncAt(Instant.now());
         sarmSourceRepository.save(connector);
@@ -574,7 +574,7 @@ public class ConnectorService {
      * @return list of scope items from the source system
      */
     @Transactional(readOnly = true)
-    public List<SarmScopeItem> fetchScopeItemsForCampaign(UUID campaignId) {
+    public SarmClient.ScopeSnapshot fetchScopeItemsForCampaign(UUID campaignId) {
         Campaign campaign = campaignRepository.findById(campaignId)
                 .orElseThrow(() -> new ResourceNotFoundException("Campaign", campaignId.toString()));
 
@@ -583,8 +583,7 @@ public class ConnectorService {
             throw new IllegalStateException("Campaign has no SARM source connector configured");
         }
 
-        return sarmClient.fetchScopeItems(
-                connector.getBaseUrl(), connector.getBearerToken());
+        return sarmClient.fetchScope(connector.getBaseUrl(), connector.getBearerToken());
     }
 
     /**
@@ -759,7 +758,8 @@ public class ConnectorService {
      * @return a ScopeItemDelta describing new, removed, and changed items
      */
     @Transactional(readOnly = true)
-    public ScopeItemDelta computeScopeItemDelta(UUID campaignId, List<SarmScopeItem> sourceItems) {
+    public ScopeItemDelta computeScopeItemDelta(UUID campaignId, SarmClient.ScopeSnapshot scope) {
+        List<SarmScopeItem> sourceItems = scope.items();
         Campaign campaign = campaignRepository.findById(campaignId)
                 .orElseThrow(() -> new ResourceNotFoundException("Campaign", campaignId.toString()));
 
@@ -817,11 +817,15 @@ public class ConnectorService {
 
         // Items in ARMS but not in source. Those with local decision history are RETAINED
         // (consistent with local state — not a change, not soft-deleted); the rest are REMOVED
-        // (will be soft-deleted).
+        // (will be soft-deleted). An item the source still lists but sent malformed is in
+        // neither: it stays in scope and its local copy is left as it is.
+        List<ScopeItemDeltaItem> malformedItems = new ArrayList<>();
         for (ScopeItem existing : existingItems) {
             if (existing.getSourceId() != null && existing.getDeletedAt() == null
                     && !sourceIdSet.contains(existing.getSourceId())) {
-                if (hasDecisionRecord(existing)) {
+                if (scope.malformedIds().contains(existing.getSourceId())) {
+                    malformedItems.add(buildRemovedDeltaItem(existing));
+                } else if (hasDecisionRecord(existing)) {
                     retainedItems.add(buildRemovedDeltaItem(existing));
                 } else {
                     removedItems.add(buildRemovedDeltaItem(existing));
@@ -835,11 +839,12 @@ public class ConnectorService {
                 .retainedItems(retainedItems)
                 .changedItems(changedItems)
                 .unchangedItems(unchangedItems)
+                .malformedItems(malformedItems)
                 .build();
 
-        log.info("Delta for campaign {}: {} new, {} removed, {} retained, {} changed, {} unchanged",
+        log.info("Delta for campaign {}: {} new, {} removed, {} retained, {} changed, {} unchanged, {} malformed at source",
                 campaignId, newItems.size(), removedItems.size(), retainedItems.size(),
-                changedItems.size(), unchangedItems.size());
+                changedItems.size(), unchangedItems.size(), scope.malformedIds().size());
         return delta;
     }
 

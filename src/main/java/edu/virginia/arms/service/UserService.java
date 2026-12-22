@@ -170,6 +170,7 @@ public class UserService {
         if (userRepository.findByUsernameAndDeletedAtIsNull(username).isPresent()) {
             throw new IllegalArgumentException("Username already exists: " + username);
         }
+        requireUniqueCertifierIdentifier(NO_USER, username, sarmIdentifier);
 
         User user = User.builder()
                 .username(username)
@@ -199,6 +200,7 @@ public class UserService {
         User user = userRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("User not found: " + id));
 
+        requireUniqueCertifierIdentifier(id, user.getUsername(), sarmIdentifier);
         user.setDisplayName(displayName);
         user.setEmail(email);
         user.setSarmIdentifier(blankToNull(sarmIdentifier));
@@ -206,6 +208,23 @@ public class UserService {
         user.setEnabled(enabled);
         userRepository.save(user);
         log.info("Updated user: {}", user.getUsername());
+    }
+
+    /** Stands in for "no user" when checking a user who does not exist yet. */
+    private static final UUID NO_USER = new UUID(0L, 0L);
+
+    /**
+     * Two logins that resolve to one certifier identifier would each see and decide the
+     * other's items. The identifier a user answers to is their SARM identifier, or their
+     * username when they have none (see {@link CertifierIdentityService#identifierFor}).
+     */
+    private void requireUniqueCertifierIdentifier(UUID selfId, String username, String sarmIdentifier) {
+        String explicit = blankToNull(sarmIdentifier);
+        String identifier = explicit != null ? explicit : username;
+        if (userRepository.isCertifierIdentifierTaken(identifier, selfId)) {
+            throw new IllegalArgumentException("Another user already acts as certifier '" + identifier
+                    + "'. Set a different SARM identifier.");
+        }
     }
 
     /**

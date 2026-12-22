@@ -48,6 +48,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.containsString;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
@@ -84,6 +85,7 @@ class SarmRoundTripIntegrationTest {
     private CampaignRun run;
     private String certifier;   // ARMS login
     private String certifierId; // what the source calls the same person
+    private UUID certifierUserId;
     private String eventToken;
 
     @BeforeAll
@@ -102,7 +104,8 @@ class SarmRoundTripIntegrationTest {
         String unique = UUID.randomUUID().toString().substring(0, 8);
         certifier = "dh-" + unique;
         certifierId = "user:" + certifier;
-        userService.createUser(certifier, "David", null, certifierId, "password", Set.of(UserRole.CERTIFIER));
+        certifierUserId = userService.createUser(certifier, "David", null, certifierId, "password",
+                Set.of(UserRole.CERTIFIER)).getId();
 
         SOURCE.stubFor(com.github.tomakehurst.wiremock.client.WireMock.post("/sarm/v1/capabilities").willReturn(okJson("""
                 {"schemas":["urn:ietf:params:sarm:api:messages:1.0:Capabilities"],"role":"sourceSystem",
@@ -211,6 +214,55 @@ class SarmRoundTripIntegrationTest {
     }
 
     @Test
+    void anItemTheSourceSendsMalformedIsKeptNotRemoved() {
+        // item-002 is still listed, but without decisionOptions this time.
+        listResponse(scopeItemJson("item-001", true), scopeItemJson("item-002", false));
+
+        connectorService.syncCampaign(campaign.getId());
+
+        assertThat(item("item-002").isPending()).isTrue();
+        assertThat(item("item-002").getDecisionOptions()).isNotEmpty();
+    }
+
+    @Test
+    void anEventThatCannotBeStoredIsRefusedNotTakenForADuplicate() throws Exception {
+        sourceAnswersDecisions(202, "keep_membership");
+        decide("item-001", "keep_membership");
+        String event = """
+                {"schemas":["urn:ietf:params:sarm:api:messages:1.0:Event"],"id":"evt-long","type":"%s",
+                 "data":{"scopeItemId":"item-001"}}""";
+
+        sendEvent(event.formatted("x".repeat(256)), eventToken).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.scimType").value("invalidValue"));
+        // Nothing was recorded under that id, so a corrected delivery is accepted and applied.
+        sendEvent(event.formatted("remediation.confirmed"), eventToken).andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("accepted"));
+        assertThat(dispatchStatuses()).containsExactly("confirmed");
+    }
+
+    @Test
+    void twoLoginsCannotActAsOneCertifier() {
+        String unique = UUID.randomUUID().toString().substring(0, 8);
+        String plain = "plain-" + unique; // no SARM identifier: answers to its username
+        userService.createUser(plain, "Plain", null, null, "password", Set.of(UserRole.CERTIFIER));
+
+        // Taking another user's SARM identifier, or the username a user answers to.
+        assertThatThrownBy(() -> userService.createUser("copy-" + unique, "Copy", null, certifierId,
+                "password", Set.of(UserRole.CERTIFIER))).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> userService.createUser("alias-" + unique, "Alias", null, plain,
+                "password", Set.of(UserRole.CERTIFIER))).isInstanceOf(IllegalArgumentException.class);
+        // A username that another user already answers to as their SARM identifier.
+        assertThatThrownBy(() -> userService.createUser(certifierId, "Shadow", null, null,
+                "password", Set.of(UserRole.CERTIFIER))).isInstanceOf(IllegalArgumentException.class);
+
+        // Editing a user keeps their own identifier.
+        UUID self = certifierUserId;
+        userService.updateUser(self, "David", null, certifierId, Set.of(UserRole.CERTIFIER), true);
+        assertThatThrownBy(() -> userService.updateUser(self, "David", null, plain, Set.of(UserRole.CERTIFIER), true))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
     void staffPagesRender() throws Exception {
         RequestPostProcessor admin = user("admin").roles("ADMIN", "CAMPAIGN_MANAGER", "AUDITOR", "CERTIFIER");
         String c = "/campaigns/" + campaign.getId();
@@ -261,19 +313,24 @@ class SarmRoundTripIntegrationTest {
     }
 
     private void sourceLists(String... ids) {
-        StringBuilder resources = new StringBuilder();
-        for (String id : ids) {
-            if (resources.length() > 0) resources.append(',');
-            resources.append("""
-                    {"schemas":["urn:ietf:params:sarm:schemas:core:1.0:ScopeItem"],"id":"%s","subjectId":"user:jdoe",
-                     "subjectLabel":"Jane Doe","certifierHint":"%s","resourceId":"group:finance",
-                     "resourceLabel":"Finance Readers","contextData":{"memberSince":"2023-04-12"},
-                     "decisionOptions":[{"value":"keep_membership","label":"Approve membership"},
-                                        {"value":"remove_membership","label":"Revoke membership"}]}""".formatted(id, certifierId));
-        }
+        listResponse(java.util.Arrays.stream(ids).map(id -> scopeItemJson(id, true)).toArray(String[]::new));
+    }
+
+    private void listResponse(String... items) {
         SOURCE.stubFor(com.github.tomakehurst.wiremock.client.WireMock.get(urlPathEqualTo("/sarm/v1/ScopeItems")).willReturn(okJson(
-                "{\"schemas\":[\"urn:ietf:params:sarm:api:messages:1.0:ListResponse\"],\"totalResults\":" + ids.length
-                        + ",\"startIndex\":1,\"Resources\":[" + resources + "]}")));
+                "{\"schemas\":[\"urn:ietf:params:sarm:api:messages:1.0:ListResponse\"],\"totalResults\":" + items.length
+                        + ",\"startIndex\":1,\"Resources\":[" + String.join(",", items) + "]}")));
+    }
+
+    private String scopeItemJson(String id, boolean withOptions) {
+        String options = withOptions ? """
+                [{"value":"keep_membership","label":"Approve membership"},
+                 {"value":"remove_membership","label":"Revoke membership"}]""" : "[]";
+        return """
+                {"schemas":["urn:ietf:params:sarm:schemas:core:1.0:ScopeItem"],"id":"%s","subjectId":"user:jdoe",
+                 "subjectLabel":"Jane Doe","certifierHint":"%s","resourceId":"group:finance",
+                 "resourceLabel":"Finance Readers","contextData":{"memberSince":"2023-04-12"},
+                 "decisionOptions":%s}""".formatted(id, certifierId, options);
     }
 
     private static void sourceAnswersDecisions(int status, String value) {

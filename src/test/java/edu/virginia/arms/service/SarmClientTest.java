@@ -39,7 +39,7 @@ class SarmClientTest {
         page(1, 3, item("a", true), item("b", true));
         page(3, 3, item("c", true));
 
-        assertThat(client.fetchScopeItems(baseUrl, TOKEN)).extracting(SarmScopeItem::getId)
+        assertThat(client.fetchScope(baseUrl, TOKEN).items()).extracting(SarmScopeItem::getId)
                 .containsExactly("a", "b", "c");
     }
 
@@ -48,7 +48,7 @@ class SarmClientTest {
         page(1, 3, item("a", true));
         page(2, 3);
 
-        assertThatThrownBy(() -> client.fetchScopeItems(baseUrl, TOKEN))
+        assertThatThrownBy(() -> client.fetchScope(baseUrl, TOKEN))
                 .isInstanceOf(SarmProtocolException.class).hasMessageContaining("partial scope");
     }
 
@@ -56,15 +56,46 @@ class SarmClientTest {
     void doesNotMistakeANonSarmBodyForAnEmptyScope() {
         stubFor(get(urlPathEqualTo("/sarm/v1/ScopeItems")).willReturn(okJson("{}")));
 
-        assertThatThrownBy(() -> client.fetchScopeItems(baseUrl, TOKEN))
+        assertThatThrownBy(() -> client.fetchScope(baseUrl, TOKEN))
                 .isInstanceOf(SarmProtocolException.class).hasMessageContaining("not a SARM message");
     }
 
     @Test
-    void declinesItemsWithoutDecisionOptions() {
+    void reportsMalformedItemsSoTheyAreKeptNotRemoved() {
         page(1, 2, item("a", true), item("bad", false));
 
-        assertThat(client.fetchScopeItems(baseUrl, TOKEN)).extracting(SarmScopeItem::getId).containsExactly("a");
+        SarmClient.ScopeSnapshot scope = client.fetchScope(baseUrl, TOKEN);
+        assertThat(scope.items()).extracting(SarmScopeItem::getId).containsExactly("a");
+        assertThat(scope.malformedIds()).containsExactly("bad");
+    }
+
+    @Test
+    void refusesAnItemWithoutAnId() {
+        page(1, 2, item("a", true), "{\"subjectId\":\"s\"}");
+
+        assertThatThrownBy(() -> client.fetchScope(baseUrl, TOKEN))
+                .isInstanceOf(SarmProtocolException.class).hasMessageContaining("without an id");
+    }
+
+    @Test
+    void refusesOverlappingPages() {
+        page(1, 3, item("a", true), item("b", true));
+        page(3, 3, item("b", true));
+
+        assertThatThrownBy(() -> client.fetchScope(baseUrl, TOKEN))
+                .isInstanceOf(SarmProtocolException.class).hasMessageContaining("more than once");
+    }
+
+    @Test
+    void refusesASourceThatIgnoresStartIndex() {
+        // Every page is the first page, so the count reaches totalResults on repeats alone.
+        stubFor(get(urlPathEqualTo("/sarm/v1/ScopeItems")).willReturn(aResponse()
+                .withHeader("Content-Type", "application/scim+json").withBody(
+                        "{\"schemas\":[\"" + SarmClient.SCHEMA_LIST_RESPONSE + "\"],\"totalResults\":4,"
+                                + "\"startIndex\":1,\"Resources\":[" + item("a", true) + "," + item("b", true) + "]}")));
+
+        assertThatThrownBy(() -> client.fetchScope(baseUrl, TOKEN))
+                .isInstanceOf(SarmProtocolException.class).hasMessageContaining("more than once");
     }
 
     // ---------- Decisions ----------
