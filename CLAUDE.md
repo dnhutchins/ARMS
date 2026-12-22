@@ -236,7 +236,12 @@ mvn test -Dtest=*IntegrationTest
 
 # Run integration tests with Testcontainers (full stack)
 mvn spring-boot:test-run
+
+# SARM round trip against the real bridge (needs ../SARM cloned; resets with down -v)
+cd demo && docker compose up --build -d && python3 round_trip.py
 ```
+
+Testcontainers must be 1.21.x or newer: Docker 29 rejects the API version older releases use.
 
 ### Docker Swarm Deployment (PRODUCTION)
 
@@ -272,7 +277,7 @@ docker-compose up -d
 
 > Last updated: 2026-12-21. This section documents the current state so future sessions don't need to re-explore.
 
-> **Branch `poc/sarm-v0.3-roundtrip` has not been compiled.** Read [`docs/HANDOFF.md`](docs/HANDOFF.md) first: it has the build steps, the definition of done, and what is most likely to break.
+> **Branch `poc/sarm-v0.3-roundtrip`** compiles, passes `mvn test` (41 tests, including the Testcontainers integration test), and passes the demo round trip against the SARM bridge. See [`docs/sarm-roundtrip.md`](docs/sarm-roundtrip.md) for behavior, open decisions and what was left out.
 
 ### Implementation Summary
 
@@ -286,9 +291,9 @@ docker-compose up -d
 | **docker-compose-swarm.yml** | Ready | Secrets, configs, rolling updates, Redis cache, DB_PORT/DB_NAME |
 | **startup.sh** | Ready | Bridges Swarm file-secrets to env vars, includes JVM container flags |
 | **redeploy_with_grace.sh** | **REQUIRED** | Use for ALL Swarm deploys — handles stack removal + volume cleanup |
-| **Flyway migrations** | migrations through V13 | `V1__Create_base_tables.sql` (consolidated) plus incremental V6–V12; V10 adds `arms_sarm_events` for the §7 event webhook; V12 adds `reported_last_sync` to `arms_scope_items`; V13 closes the SARM round-trip (certifier identifiers, per-campaign item ids, event tokens) |
+| **Flyway migrations** | migrations through V14 | `V1__Create_base_tables.sql` (consolidated) plus incremental V6–V12; V10 adds `arms_sarm_events` for the §7 event webhook; V12 adds `reported_last_sync` to `arms_scope_items`; V13 closes the SARM round-trip (certifier identifiers, per-campaign item ids, event tokens); V14 backfills V13's columns for older rows. Never edit an applied migration: add a new one. |
 | **Entity mappings** | Fixed | Decision, CommunicationLog, RemediationDispatch, Connector, User extend BaseEntity. AuditLog standalone. |
-| **Tests** | Written, never run | `SarmClientTest`, `DecisionServiceTest`, `InterceptServiceTest` (unit); `SarmRoundTripIntegrationTest` (Testcontainers + WireMock) |
+| **Tests** | 41 passing | `SarmClientTest`, `DecisionServiceTest`, `InterceptServiceTest`, `SarmEventServiceTest`, `SarmEventControllerTest` (unit); `SarmRoundTripIntegrationTest` (Testcontainers + WireMock; needs Docker). Tests log to the console only (`src/test/resources/logback-test.xml`). |
 | **Logging** | Plain-text | Should be JSON per CLAUDE.md spec |
 | **Caching** | Redis-backed | `CacheService` with TTL-based caching for Intercept Check API. Disabled in dev profile. |
 
@@ -346,7 +351,7 @@ ARMS is the **Attestation Engine**. It calls the Source System's `/capabilities`
 
 ### What's NOT Done Yet
 
-See "Left out of the POC" in [`docs/HANDOFF.md`](docs/HANDOFF.md). Also: JSON logging, CI, registry push, and separate readiness and liveness checks.
+See "Left out of the POC" in [`docs/sarm-roundtrip.md`](docs/sarm-roundtrip.md). Also: JSON logging, CI, registry push, and separate readiness and liveness checks.
 
 ### How to Build (docker build only)
 

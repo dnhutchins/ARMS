@@ -121,7 +121,7 @@ ARMS is a SARM v0.3 **Attestation Engine**. It exposes:
 
 It calls `/sarm/v1/capabilities`, `/sarm/v1/ScopeItems` and `/sarm/v1/Decisions` on each Source System. To see a full round-trip against the SARM toolkit bridge, see [`demo/docker-compose.yml`](demo/docker-compose.yml).
 
-> The current branch has not been compiled yet. Start with [`docs/HANDOFF.md`](docs/HANDOFF.md).
+> Status, behavior, open decisions and findings for the SARM repository: [`docs/sarm-roundtrip.md`](docs/sarm-roundtrip.md).
 
 ### Web UI Pages
 
